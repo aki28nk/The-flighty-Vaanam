@@ -1,0 +1,6 @@
+{
+  "name": "Vaanam",
+  "description": "True AMOLED monochrome flight tracker with smart airport lookup, 14-day fare forecast, live 2D radar map, and flight alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

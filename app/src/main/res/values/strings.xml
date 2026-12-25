@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Vaanam</string>
+    <string name="brand_header">VAANAM : FLIGHT TRACKER</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_prices">Prices</string>
+    <string name="nav_live_map">Live Map</string>
+    <string name="nav_alerts">Alerts</string>
+    <string name="trip_round">Round Trip</string>
+    <string name="trip_one_way">One Way</string>
+    <string name="label_from">FROM</string>
+    <string name="label_to">TO</string>
+    <string name="label_auto_resolved">Auto-resolved</string>
+    <string name="label_depart">DEPART</string>
+    <string name="label_return">RETURN</string>
+    <string name="label_passengers">PASSENGERS</string>
+    <string name="label_class">CLASS</string>
+    <string name="cta_search_flights">SEARCH FLIGHTS</string>
+    <string name="prices_title_suffix">PRICES &amp; TRENDS</string>
+    <string name="current_fare">CURRENT FARE</string>
+    <string name="forecast_title">UPCOMING 14-DAY FORECAST</string>
+    <string name="live_radar_title">LIVE RADAR MAP</string>
+    <string name="live_radar_search_hint">Search flight, airline, airport...</string>
+    <string name="alerts_title">ALERTS &amp; LIVE STATUS</string>
+    <string name="section_price_drops">PRICE DROP &amp; FLIGHT ALERTS</string>
+    <string name="section_watched_flights">WATCHED FLIGHTS</string>
+    <string name="section_settings">NOTIFICATIONS &amp; SETTINGS</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_swap_airports">Swap origin and destination airports</string>
+    <string name="cd_world_map_hero">Monochrome dot-matrix world map showing active flight arc</string>
+    <string name="cd_zoom_in">Zoom in map</string>
+    <string name="cd_zoom_out">Zoom out map</string>
+    <string name="cd_toggle_layers">Toggle map layers</string>
+    <string name="cd_recenter_map">Recenter map on selected flight</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_close">Close</string>
+</resources>
