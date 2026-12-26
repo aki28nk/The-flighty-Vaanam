@@ -19,6 +19,7 @@ object ApiConfig {
     val aeroDataBoxKey: String? get() = BuildConfig.AERODATABOX_API_KEY.takeIf(::isRealKey)
     val flightAwareKey: String? get() = BuildConfig.FLIGHTAWARE_API_KEY.takeIf(::isRealKey)
     val aviationStackKey: String? get() = BuildConfig.AVIATIONSTACK_API_KEY.takeIf(::isRealKey)
+    val serpApiKey: String? get() = BuildConfig.SERPAPI_API_KEY.takeIf(::isRealKey)
     val skyscannerKey: String? get() = BuildConfig.SKYSCANNER_API_KEY.takeIf(::isRealKey)
     val duffelToken: String? get() = BuildConfig.DUFFEL_API_TOKEN.takeIf(::isRealKey)
     val travelpayoutsToken: String? get() = BuildConfig.TRAVELPAYOUTS_API_TOKEN.takeIf(::isRealKey)
@@ -26,7 +27,7 @@ object ApiConfig {
 
     fun currentStatus(): DataSourceStatus = DataSourceStatus(
         isLivePositionsConfigured = aeroDataBoxKey != null || flightAwareKey != null || aviationStackKey != null,
-        isLiveFaresConfigured = skyscannerKey != null || duffelToken != null || travelpayoutsToken != null,
+        isLiveFaresConfigured = serpApiKey != null || skyscannerKey != null || duffelToken != null || travelpayoutsToken != null,
         isMapsSdkConfigured = mapsApiKey != null,
     )
 }

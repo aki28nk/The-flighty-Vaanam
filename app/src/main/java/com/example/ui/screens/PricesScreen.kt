@@ -115,8 +115,8 @@ fun PricesScreen(
     val selectedDay = forecast.getOrNull(state.selectedForecastIndex)
     val cheapestDay = forecast.minByOrNull { it.priceInr }
     val displayedOffers = state.sortedOffers
-    val baseCurrentFare = state.offers.minOfOrNull { it.priceInr } ?: selectedDay?.priceInr ?: 48200
-    val liveCurrentFare = (baseCurrentFare + state.livePriceTickOffset).coerceAtLeast(4200)
+    val baseCurrentFare = state.offers.minOfOrNull { it.priceInr } ?: selectedDay?.priceInr ?: 31500
+    val liveCurrentFare = (baseCurrentFare + state.livePriceTickOffset).coerceAtLeast(1500)
 
     LazyColumn(
         modifier = modifier
@@ -258,12 +258,11 @@ fun PricesScreen(
                                 .border(1.dp, BorderStrong, RoundedCornerShape(50))
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Icon(Icons.Rounded.Star, contentDescription = null, tint = CrispWhite, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Rounded.Star, contentDescription = null, tint = if (state.isLiveFareData) StatusPositive else CrispWhite, modifier = Modifier.size(13.dp))
                             Text(
                                 text = when {
-                                    !state.dataSourceStatus.isLiveFaresConfigured -> "EST. FARE MODEL • VERIFY ON BOOKING"
-                                    selectedDay?.isCheapest == true || liveCurrentFare <= 49000 -> "LOWEST IN 30 DAYS"
-                                    else -> "MONITOR 14-DAY DIP"
+                                    state.isLiveFareData -> "LIVE GOOGLE FLIGHTS"
+                                    else -> "EST. FARE MODEL • VERIFY ON BOOKING"
                                 },
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 9.5.sp,
@@ -615,7 +614,7 @@ private fun AirlineOfferCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val liveFare = (offer.priceInr + liveOffset / 2).coerceAtLeast(4200)
+    val liveFare = (offer.priceInr + liveOffset / 2).coerceAtLeast(1500)
     TactileCard(
         modifier = modifier.fillMaxWidth().testTag("offer_card_${offer.id}"),
         backgroundColor = SurfaceMatte,

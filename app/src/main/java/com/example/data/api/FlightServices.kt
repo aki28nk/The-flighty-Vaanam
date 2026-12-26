@@ -5,8 +5,21 @@ import com.example.data.model.CabinClass
 import com.example.data.model.FarePoint
 import com.example.data.model.FlightOffer
 import com.example.data.model.LiveFlight
+import com.example.data.model.PriceInsightsData
 import com.example.data.repository.AirportCatalog
 import com.example.data.repository.MockFlightData
+
+/**
+ * Atomic result bundle returned by [FareForecastService.fetchRoutePricing], ensuring the UI
+ * accurately labels live Google Flights results vs. calibrated fallback estimates.
+ */
+data class RouteFareBundle(
+    val forecast: List<FarePoint>,
+    val offers: List<FlightOffer>,
+    val isLive: Boolean,
+    val providerName: String,
+    val priceInsights: PriceInsightsData? = null,
+)
 
 /**
  * Modular service contract for live flight positions & telemetry.
@@ -19,10 +32,23 @@ interface FlightPositionService {
 
 /**
  * Modular service contract for flight fares & 14-day forecast predictions.
- * Ready to back with Skyscanner API, Duffel, or Travelpayouts.
+ * Supports live Google Flights via SerpApi (`SERPAPI_API_KEY`) with automatic fallback
+ * to the calibrated route fare model.
  */
 interface FareForecastService {
     val providerName: String
+
+    suspend fun fetchRoutePricing(
+        origin: Airport,
+        destination: Airport,
+        cabinClass: CabinClass,
+        selectedDayOffset: Int? = null,
+        departEpochDay: Long? = null,
+        returnEpochDay: Long? = null,
+        passengers: Int = 1,
+        isRoundTrip: Boolean = false,
+    ): RouteFareBundle
+
     suspend fun fetchForecast(
         origin: Airport,
         destination: Airport,
@@ -63,18 +89,67 @@ class DefaultFlightPositionService : FlightPositionService {
 class DefaultFareForecastService : FareForecastService {
     override val providerName: String
         get() = when {
+            ApiConfig.serpApiKey != null -> "Google Flights (SerpApi)"
             ApiConfig.skyscannerKey != null -> "Skyscanner API"
             ApiConfig.duffelToken != null -> "Duffel API"
             ApiConfig.travelpayoutsToken != null -> "Travelpayouts"
-            else -> "Vaanam Mock Fare Engine"
+            else -> "Calibrated Fare Model"
         }
+
+    override suspend fun fetchRoutePricing(
+        origin: Airport,
+        destination: Airport,
+        cabinClass: CabinClass,
+        selectedDayOffset: Int?,
+        departEpochDay: Long?,
+        returnEpochDay: Long?,
+        passengers: Int,
+        isRoundTrip: Boolean,
+    ): RouteFareBundle {
+        val isMultiModal = AirportCatalog.isMultiModalDestination(origin) ||
+            AirportCatalog.isMultiModalDestination(destination)
+
+        if (!isMultiModal && origin.iata != destination.iata && ApiConfig.serpApiKey != null) {
+            val live = GoogleFlightsSerpService.fetchLiveFlights(
+                origin = origin,
+                destination = destination,
+                cabinClass = cabinClass,
+                departEpochDay = departEpochDay,
+                returnEpochDay = returnEpochDay,
+                passengers = passengers,
+                isRoundTrip = isRoundTrip,
+            )
+            if (live != null && live.offers.isNotEmpty()) {
+                return RouteFareBundle(
+                    forecast = live.forecast,
+                    offers = live.offers,
+                    isLive = true,
+                    providerName = "Google Flights (SerpApi)",
+                    priceInsights = live.priceInsights,
+                )
+            }
+        }
+
+        val forecast = MockFlightData.build14DayForecast(origin, destination, cabinClass, isRoundTrip)
+        val cheapestIdx = selectedDayOffset
+            ?: forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 }
+            ?: 0
+        val offers = MockFlightData.buildOffers(origin, destination, cabinClass, cheapestIdx, isRoundTrip)
+        return RouteFareBundle(
+            forecast = forecast,
+            offers = offers,
+            isLive = false,
+            providerName = "Calibrated Fare Model",
+            priceInsights = null,
+        )
+    }
 
     override suspend fun fetchForecast(
         origin: Airport,
         destination: Airport,
         cabinClass: CabinClass,
     ): List<FarePoint> {
-        return MockFlightData.build14DayForecast(origin, destination, cabinClass)
+        return fetchRoutePricing(origin, destination, cabinClass).forecast
     }
 
     override suspend fun fetchOffers(

@@ -383,6 +383,7 @@ fun VaanamApp(
             currency = state.activeCurrency,
             forecast = state.forecast,
             allOffers = state.offers,
+            livePriceInsights = state.livePriceInsights,
             onTrackLive = { viewModel.trackFlightOnRadar(offer.flightNumber) },
             onWatchRoute = viewModel::toggleWatchCurrentRoute,
             onAddToExpenses = { viewModel.addOfferToExpenses(offer) },

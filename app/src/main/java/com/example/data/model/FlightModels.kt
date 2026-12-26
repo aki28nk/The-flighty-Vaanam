@@ -88,6 +88,15 @@ data class FarePoint(
     val isCheapest: Boolean = false,
 )
 
+@Immutable
+data class PriceInsightsData(
+    val lowestPriceInr: Int,
+    val typicalLowInr: Int,
+    val typicalHighInr: Int,
+    val priceLevel: String = "typical",
+    val sourceLabel: String = "Google Flights",
+)
+
 enum class TransportMode(val label: String, val badge: String) {
     FLIGHT("Flight", "FLIGHT"),
     SHIP("Expedition Cruise Ship", "SHIP"),
@@ -289,7 +298,7 @@ enum class GitHubSyncState {
 data class GitHubSyncStatus(
     val state: GitHubSyncState = GitHubSyncState.IDLE,
     val repoSlug: String = "aki28nk/The-flighty-Vaanam",
-    val installedVersion: String = "1.0.9",
+    val installedVersion: String = "1.0.11",
     val latestTag: String? = null,
     val releaseNotes: String? = null,
     val fullReleaseNotes: String? = null,

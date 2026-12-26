@@ -18,10 +18,10 @@ android {
     targetSdk = 37
     val appVersionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull()
       ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
-      ?: 9
+      ?: 11
     val appVersionName = (project.findProperty("APP_VERSION_NAME") as String?)?.takeIf { it.isNotBlank() }
       ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
-      ?: "1.0.9"
+      ?: "1.0.11"
 
     versionCode = appVersionCode
     versionName = appVersionName

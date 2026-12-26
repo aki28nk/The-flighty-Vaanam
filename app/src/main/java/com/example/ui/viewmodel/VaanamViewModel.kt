@@ -34,6 +34,7 @@ import com.example.data.model.LiveFlight
 import com.example.data.model.LocationState
 import com.example.data.model.MapLayerMode
 import com.example.data.model.NearbyFlightInfo
+import com.example.data.model.PriceInsightsData
 import com.example.data.model.SearchQuery
 import com.example.data.model.TravelPlanAlert
 import com.example.data.model.TripExpense
@@ -108,6 +109,9 @@ data class VaanamUiState(
     val isRouteSearching: Boolean = false,
     val dateValidationHint: String? = null,
     val lastLiveTickTime: String = "LIVE",
+    val isLiveFareData: Boolean = false,
+    val fareProviderLabel: String = "Calibrated Fare Model",
+    val livePriceInsights: PriceInsightsData? = null,
 ) {
     val activeCurrency: CurrencyOption
         get() = currencies.firstOrNull { it.code == preferences.currencyCode }
@@ -226,25 +230,27 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
     private fun loadInitialData() {
         viewModelScope.launch {
             val state = _uiState.value
-            val forecast = fareService.fetchForecast(
-                state.searchQuery.origin,
-                state.searchQuery.destination,
-                state.searchQuery.cabinClass,
+            val q = state.searchQuery
+            val bundle = fareService.fetchRoutePricing(
+                origin = q.origin,
+                destination = q.destination,
+                cabinClass = q.cabinClass,
+                departEpochDay = q.departEpochDay,
+                returnEpochDay = q.returnEpochDay,
+                passengers = q.passengers,
+                isRoundTrip = q.tripType == TripType.ROUND_TRIP,
             )
-            val cheapestIdx = forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
-            val offers = fareService.fetchOffers(
-                state.searchQuery.origin,
-                state.searchQuery.destination,
-                state.searchQuery.cabinClass,
-                cheapestIdx,
-            )
+            val cheapestIdx = bundle.forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
             val liveFlights = positionService.fetchLiveFlights()
             val nearest = state.locationState.nearestAirport ?: AirportCatalog.defaultOrigin
             _uiState.update { current ->
                 current.copy(
-                    forecast = forecast,
+                    forecast = bundle.forecast,
                     selectedForecastIndex = cheapestIdx,
-                    offers = offers,
+                    offers = bundle.offers,
+                    isLiveFareData = bundle.isLive,
+                    fareProviderLabel = bundle.providerName,
+                    livePriceInsights = bundle.priceInsights,
                     liveFlights = liveFlights,
                     selectedFlightId = liveFlights.firstOrNull()?.id ?: "AI129",
                     alerts = emptyList(),
@@ -914,15 +920,25 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isRouteSearching = true, dateValidationHint = null) }
-            val forecast = fareService.fetchForecast(q.origin, q.destination, q.cabinClass)
-            val cheapestIdx = forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
-            val offers = fareService.fetchOffers(q.origin, q.destination, q.cabinClass, cheapestIdx)
+            val bundle = fareService.fetchRoutePricing(
+                origin = q.origin,
+                destination = q.destination,
+                cabinClass = q.cabinClass,
+                departEpochDay = q.departEpochDay,
+                returnEpochDay = q.returnEpochDay,
+                passengers = q.passengers,
+                isRoundTrip = q.tripType == TripType.ROUND_TRIP,
+            )
+            val cheapestIdx = bundle.forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
             delay(180L)
             _uiState.update {
                 it.copy(
-                    forecast = forecast,
+                    forecast = bundle.forecast,
                     selectedForecastIndex = cheapestIdx,
-                    offers = offers,
+                    offers = bundle.offers,
+                    isLiveFareData = bundle.isLive,
+                    fareProviderLabel = bundle.providerName,
+                    livePriceInsights = bundle.priceInsights,
                     isRouteSearching = false,
                     activeTab = AppTab.PRICES,
                 )
@@ -933,12 +949,19 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
     fun selectForecastDay(index: Int) {
         val state = _uiState.value
         if (index !in state.forecast.indices) return
+        val q = state.searchQuery
+        // Keep live Google Flights offers untouched when tapping historical price points
+        if (state.isLiveFareData) {
+            _uiState.update { it.copy(selectedForecastIndex = index) }
+            return
+        }
         viewModelScope.launch {
-            val offers = fareService.fetchOffers(
-                state.searchQuery.origin,
-                state.searchQuery.destination,
-                state.searchQuery.cabinClass,
-                index,
+            val offers = MockFlightData.buildOffers(
+                origin = q.origin,
+                destination = q.destination,
+                cabinClass = q.cabinClass,
+                selectedDayOffset = index,
+                isRoundTrip = q.tripType == TripType.ROUND_TRIP,
             )
             _uiState.update { it.copy(selectedForecastIndex = index, offers = offers) }
         }
@@ -1060,16 +1083,27 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
     fun openWatchedRouteForecast(route: WatchedRoute) {
         val orig = AirportCatalog.byIata[route.originIata] ?: return
         val dest = AirportCatalog.byIata[route.destinationIata] ?: return
+        val q = _uiState.value.searchQuery
         viewModelScope.launch {
-            val forecast = fareService.fetchForecast(orig, dest, _uiState.value.searchQuery.cabinClass)
-            val cheapestIdx = forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
-            val offers = fareService.fetchOffers(orig, dest, _uiState.value.searchQuery.cabinClass, cheapestIdx)
+            val bundle = fareService.fetchRoutePricing(
+                origin = orig,
+                destination = dest,
+                cabinClass = q.cabinClass,
+                departEpochDay = q.departEpochDay,
+                returnEpochDay = q.returnEpochDay,
+                passengers = q.passengers,
+                isRoundTrip = q.tripType == TripType.ROUND_TRIP,
+            )
+            val cheapestIdx = bundle.forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
             _uiState.update {
                 it.copy(
                     searchQuery = it.searchQuery.copy(origin = orig, destination = dest),
-                    forecast = forecast,
+                    forecast = bundle.forecast,
                     selectedForecastIndex = cheapestIdx,
-                    offers = offers,
+                    offers = bundle.offers,
+                    isLiveFareData = bundle.isLive,
+                    fareProviderLabel = bundle.providerName,
+                    livePriceInsights = bundle.priceInsights,
                     activeTab = AppTab.PRICES,
                 )
             }

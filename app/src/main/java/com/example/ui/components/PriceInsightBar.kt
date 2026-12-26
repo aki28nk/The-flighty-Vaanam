@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.CurrencyOption
 import com.example.data.model.FarePoint
 import com.example.data.model.FlightOffer
+import com.example.data.model.PriceInsightsData
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.CrispWhite
@@ -60,6 +61,7 @@ fun AirlinePriceInsightBar(
     forecast: List<FarePoint>,
     allOffers: List<FlightOffer>,
     currency: CurrencyOption,
+    liveInsights: PriceInsightsData? = null,
     modifier: Modifier = Modifier,
 ) {
     val minRouteFare = minOf(
@@ -74,18 +76,28 @@ fun AirlinePriceInsightBar(
     )
     val bestForecastDay = forecast.minByOrNull { it.priceInr }
 
-    // Ensure a realistic visual spread even on tight-range routes
-    val lowInr = (minRouteFare * 0.94).roundToInt().coerceAtLeast(3200)
-    val rawHigh = (maxRouteFare * 1.12).roundToInt()
-    val highInr = rawHigh.coerceAtLeast((lowInr * 1.36).roundToInt())
+    val lowInr: Int
+    val typicalLowInr: Int
+    val typicalHighInr: Int
+    val highInr: Int
+    if (liveInsights != null) {
+        lowInr = minOf(liveInsights.lowestPriceInr, offer.priceInr, liveInsights.typicalLowInr).coerceAtLeast(1500)
+        typicalLowInr = liveInsights.typicalLowInr.coerceAtLeast(lowInr)
+        typicalHighInr = liveInsights.typicalHighInr.coerceAtLeast(typicalLowInr + 500)
+        highInr = maxOf((typicalHighInr * 1.25).roundToInt(), offer.priceInr)
+    } else {
+        lowInr = (minRouteFare * 0.94).roundToInt().coerceAtLeast(2200)
+        val rawHigh = (maxRouteFare * 1.12).roundToInt()
+        highInr = rawHigh.coerceAtLeast((lowInr * 1.36).roundToInt())
+        val calcSpan = (highInr - lowInr).coerceAtLeast(1000)
+        typicalLowInr = (lowInr + calcSpan * 0.30f).roundToInt()
+        typicalHighInr = (lowInr + calcSpan * 0.68f).roundToInt()
+    }
     val span = (highInr - lowInr).coerceAtLeast(1000)
-
     val fraction = ((offer.priceInr - lowInr).toFloat() / span.toFloat()).coerceIn(0.03f, 0.97f)
-    val typicalLowInr = (lowInr + span * 0.30f).roundToInt()
-    val typicalHighInr = (lowInr + span * 0.68f).roundToInt()
 
     val (verdictBadge, headline, verdictColor, verdictIcon) = when {
-        offer.priceInr <= typicalLowInr -> Quad(
+        offer.priceInr <= typicalLowInr || (liveInsights?.priceLevel == "low" && offer.priceInr <= typicalHighInr) -> Quad(
             "BEST TIME TO BOOK",
             "Prices are LOW for ${offer.airlineName} — great time to book now.",
             StatusPositive,

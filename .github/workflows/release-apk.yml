@@ -36,10 +36,10 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
             VER_NAME="${TAG#v}"
           else
-            # Start cleanly at 1.0.9 or advance past highest existing v1.0.x tag
+            # Start cleanly at 1.0.11 or advance past highest existing v1.0.x tag
             LATEST_PATCH=$(git tag -l 'v1.0.*' | sed 's/^v1\.0\.//' | grep -E '^[0-9]+$' | sort -n | tail -n 1)
-            if [ -z "${LATEST_PATCH}" ] || [ "${LATEST_PATCH}" -lt 8 ]; then
-              NEXT_PATCH=9
+            if [ -z "${LATEST_PATCH}" ] || [ "${LATEST_PATCH}" -lt 10 ]; then
+              NEXT_PATCH=11
             else
               NEXT_PATCH=$((LATEST_PATCH + 1))
             fi
@@ -47,7 +47,7 @@ jobs:
             TAG="v${VER_NAME}"
           fi
           # Strictly increasing versionCode so Android treats every build as a newer upgrade
-          VER_CODE=$((10 + GITHUB_RUN_NUMBER))
+          VER_CODE=$((11 + GITHUB_RUN_NUMBER))
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
@@ -58,15 +58,20 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "${KEYSTORE_B64}" ]; then
-            echo "${KEYSTORE_B64}" | base64 -d > debug.keystore
+            echo "${KEYSTORE_B64}" | tr -d '[:space:]' | base64 -d > debug.keystore
             echo "Restored persistent keystore from ANDROID_DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored persistent keystore from repository debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::No ANDROID_DEBUG_KEYSTORE_BASE64 secret or debug.keystore.base64 found; generating ephemeral debug.keystore (will cause update conflicts)."
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "WARNING: No ANDROID_DEBUG_KEYSTORE_BASE64 secret configured; generated ephemeral debug.keystore."
           fi
+          # Verify keystore integrity and log signing fingerprint for consistency checks
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Alias name:|SHA256:" || true
 
       - name: Build Debug APK with matching version metadata
         run: |

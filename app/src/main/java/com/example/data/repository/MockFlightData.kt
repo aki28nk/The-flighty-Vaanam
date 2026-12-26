@@ -35,38 +35,112 @@ object MockFlightData {
         "25 JUL" to "Sat, 25 Jul",
     )
 
+    /**
+     * Real-world typical one-way Economy INR anchor fares for major corridors.
+     * Used only when live Google Flights (SerpApi) data is unavailable or unconfigured.
+     */
+    private val corridorOneWayInr: Map<String, Int> = mapOf(
+        // India domestic
+        "MAA-BLR" to 2800, "MAA-HYD" to 3400, "MAA-COK" to 3100, "MAA-BOM" to 4300,
+        "MAA-GOI" to 4400, "MAA-DEL" to 5200, "MAA-CCU" to 5400,
+        "DEL-BOM" to 4800, "DEL-BLR" to 5400, "DEL-HYD" to 4600, "DEL-CCU" to 4800,
+        "DEL-GOI" to 4900, "DEL-COK" to 5800,
+        "BOM-BLR" to 3600, "BOM-HYD" to 3200, "BOM-GOI" to 2900, "BOM-CCU" to 5400,
+        "BOM-COK" to 4200,
+        "BLR-HYD" to 2900, "BLR-COK" to 2800, "BLR-GOI" to 3400, "BLR-CCU" to 5600,
+        // India <-> Middle East
+        "MAA-DXB" to 11500, "MAA-AUH" to 11800, "MAA-DOH" to 12500, "MAA-MCT" to 10500, "MAA-RUH" to 14200,
+        "DEL-DXB" to 12500, "DEL-DOH" to 14000, "DEL-AUH" to 12800,
+        "BOM-DXB" to 10200, "BOM-AUH" to 10500, "BOM-DOH" to 12200,
+        "BLR-DXB" to 12800, "COK-DXB" to 10000,
+        // India <-> South / SE Asia
+        "MAA-CMB" to 7500, "MAA-SIN" to 11200, "MAA-KUL" to 9200, "MAA-BKK" to 11500,
+        "MAA-HKT" to 13500, "MAA-MLE" to 12800, "MAA-CGK" to 18500, "MAA-SGN" to 13500, "MAA-HAN" to 14000,
+        "DEL-SIN" to 14500, "DEL-BKK" to 12000, "DEL-KUL" to 12500, "DEL-CMB" to 12500, "DEL-HKG" to 18500,
+        "BOM-SIN" to 13500, "BOM-BKK" to 11800, "BOM-KUL" to 11200,
+        "BLR-SIN" to 11800, "BLR-BKK" to 11500, "BLR-KUL" to 9800, "BLR-CMB" to 9200,
+        // India <-> Europe
+        "MAA-LHR" to 31500, "MAA-CDG" to 29500, "MAA-FRA" to 30500, "MAA-AMS" to 31000,
+        "MAA-ZRH" to 32000, "MAA-FCO" to 28500, "MAA-IST" to 24500, "MAA-MXP" to 28500,
+        "MAA-BCN" to 31000, "MAA-MUC" to 31500,
+        "DEL-LHR" to 29500, "DEL-CDG" to 27500, "DEL-FRA" to 28500, "DEL-AMS" to 28500,
+        "DEL-IST" to 23500, "DEL-ZRH" to 30000, "DEL-FCO" to 27000,
+        "BOM-LHR" to 28500, "BOM-CDG" to 27500, "BOM-FRA" to 28500, "BOM-AMS" to 29000, "BOM-IST" to 23000,
+        "BLR-LHR" to 31000, "BLR-FRA" to 29500, "BLR-AMS" to 30500, "BLR-CDG" to 29500,
+        // India <-> East Asia
+        "MAA-HKG" to 17500, "MAA-HND" to 27500, "MAA-NRT" to 26500, "MAA-ICN" to 24500,
+        "DEL-HND" to 26000, "DEL-NRT" to 25000, "DEL-ICN" to 23500,
+        "BOM-HKG" to 18000, "BOM-HND" to 27000, "BLR-NRT" to 25500,
+        // India <-> Oceania
+        "MAA-SYD" to 34000, "MAA-MEL" to 33000, "MAA-PER" to 27000,
+        "DEL-SYD" to 36000, "DEL-MEL" to 35000, "BOM-SYD" to 35500, "BLR-SYD" to 34000,
+        // India <-> North America
+        "MAA-JFK" to 44000, "MAA-SFO" to 46500, "MAA-LAX" to 48000, "MAA-ORD" to 45000, "MAA-YYZ" to 47000,
+        "DEL-JFK" to 41500, "DEL-SFO" to 43500, "DEL-LAX" to 45000, "DEL-ORD" to 42000, "DEL-YYZ" to 44500,
+        "BOM-JFK" to 41000, "BOM-SFO" to 44000, "BOM-EWR" to 40500,
+        "BLR-SFO" to 44500, "BLR-JFK" to 43000,
+        // India <-> Africa / South America
+        "MAA-NBO" to 23500, "MAA-JNB" to 28500, "MAA-CAI" to 21000, "MAA-EZE" to 68000,
+        "DEL-CAI" to 20500, "BOM-NBO" to 22000,
+        // Global major corridors
+        "LHR-JFK" to 27500, "LHR-CDG" to 5800, "LHR-DXB" to 26000, "LHR-SIN" to 34000, "LHR-SYD" to 56000,
+        "DXB-SIN" to 19500, "SIN-SYD" to 21000, "SIN-NRT" to 19500,
+        "JFK-LAX" to 11500, "JFK-SFO" to 12500,
+    )
+
+    private fun lookupAnchoredOneWayInr(origin: Airport, destination: Airport): Int? {
+        val a = origin.iata.uppercase()
+        val b = destination.iata.uppercase()
+        return corridorOneWayInr["$a-$b"] ?: corridorOneWayInr["$b-$a"]
+    }
+
+    /**
+     * Calibrated economy base fare shared by both the 14-day forecast chart and airline offers.
+     * Matches typical real-world INR market fares much closer than a steep flat linear curve.
+     */
+    private fun estimateEconomyBaseInr(
+        origin: Airport,
+        destination: Airport,
+        isRoundTrip: Boolean = false,
+    ): Int {
+        val oneWay = lookupAnchoredOneWayInr(origin, destination) ?: run {
+            val km = FlightMath.haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
+            val isDomesticIndia = origin.countryCode == "IN" && destination.countryCode == "IN"
+            when {
+                isDomesticIndia -> ((km * 2.1) + 2100.0).roundToInt().coerceIn(2600, 9500)
+                km < 1600.0 -> ((km * 3.8) + 3600.0).roundToInt().coerceIn(4500, 14500)
+                km < 4500.0 -> ((km * 3.1) + 3800.0).roundToInt().coerceIn(8500, 22000)
+                km < 9500.0 -> ((km * 3.0) + 5200.0).roundToInt().coerceIn(19000, 42000)
+                else -> ((km * 3.1) + 6400.0).roundToInt().coerceIn(32000, 92000)
+            }
+        }
+        val adjusted = if (isRoundTrip) (oneWay * 1.82).roundToInt() else oneWay
+        return ((adjusted / 100.0).roundToInt() * 100).coerceAtLeast(2400)
+    }
+
     fun build14DayForecast(
         origin: Airport,
         destination: Airport,
         cabinClass: CabinClass,
+        isRoundTrip: Boolean = false,
     ): List<FarePoint> {
         val isDefaultRoute = origin.iata == "MAA" && destination.iata == "LHR"
-        val baseEconomyInr = if (isDefaultRoute) {
-            48200
-        } else {
-            val km = FlightMath.haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
-            ((km * 5.65) + 7400).roundToInt().coerceIn(7800, 128000)
-        }
+        val baseEconomyInr = estimateEconomyBaseInr(origin, destination, isRoundTrip)
         val base = (baseEconomyInr * cabinClass.multiplier).roundToInt()
 
         val wave = if (isDefaultRoute) {
-            listOf(1.13, 1.07, 1.03, 1.09, 1.15, 0.98, 0.882, 0.99, 1.04, 1.11, 1.02, 0.95, 1.06, 1.16)
+            listOf(1.11, 1.05, 1.01, 1.07, 1.12, 0.97, 0.91, 0.98, 1.03, 1.09, 1.01, 0.95, 1.04, 1.13)
         } else {
             val seed = abs((origin.iata + destination.iata).hashCode())
             List(14) { i ->
-                val harmonic = ((seed + i * 37) % 29) / 100.0
-                (0.89 + harmonic).coerceIn(0.86, 1.22)
+                val harmonic = ((seed + i * 31) % 24) / 100.0
+                (0.91 + harmonic).coerceIn(0.90, 1.16)
             }
         }
 
         val rawPoints = forecastDates.mapIndexed { index, (shortDate, fullDate) ->
             val rawPrice = (base * wave[index] / 100.0).roundToInt() * 100
-            val finalPrice = if (isDefaultRoute && index == 6 && cabinClass == CabinClass.ECONOMY) {
-                42500
-            } else {
-                rawPrice
-            }
-            FarePoint(index, shortDate, fullDate, finalPrice)
+            FarePoint(index, shortDate, fullDate, rawPrice.coerceAtLeast(2400))
         }
         val minPrice = rawPoints.minOf { it.priceInr }
         return rawPoints.map { it.copy(isCheapest = it.priceInr == minPrice) }
@@ -101,12 +175,13 @@ object MockFlightData {
         destination: Airport,
         cabinClass: CabinClass,
         selectedDayOffset: Int,
+        isRoundTrip: Boolean = false,
     ): List<FlightOffer> {
         if (origin.iata == destination.iata) return emptyList()
         if (AirportCatalog.isMultiModalDestination(origin) ||
             AirportCatalog.isMultiModalDestination(destination)
         ) {
-            return buildMultiModalOffers(origin, destination, cabinClass, selectedDayOffset)
+            return buildMultiModalOffers(origin, destination, cabinClass, selectedDayOffset, isRoundTrip)
         }
 
         val bothCurated = AirportCatalog.isCuratedAirport(origin.iata) &&
@@ -114,13 +189,13 @@ object MockFlightData {
         val origRegion = regionForCountry(origin.countryCode)
         val destRegion = regionForCountry(destination.countryCode)
         val isDomesticIndia = origin.countryCode == "IN" && destination.countryCode == "IN"
-        val isDefault = origin.iata == "MAA" && destination.iata == "LHR"
 
         val km = FlightMath.haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
         val baseHours = (km / 810.0).coerceAtLeast(1.1)
-        val dayDelta = ((selectedDayOffset - 6) * 450).coerceIn(-3500, 4200)
+        val dayStep = if (isDomesticIndia) 180 else 350
+        val dayDelta = ((selectedDayOffset - 6) * dayStep).coerceIn(-2500, 3200)
         val mult = cabinClass.multiplier
-        val baseFare = if (isDefault) (48200.0 * mult) else (((km * 5.45) + 6900).coerceIn(4800.0, 148000.0) * mult)
+        val baseFare = estimateEconomyBaseInr(origin, destination, isRoundTrip).toDouble() * mult
 
         data class CarrierNetwork(
             val name: String,
@@ -327,12 +402,8 @@ object MockFlightData {
             val totalMins = ((baseHours + extraHrs) * 60.0).roundToInt().coerceAtLeast(65)
             val h = totalMins / 60
             val m = (totalMins % 60 / 5) * 5
-            val rawFare = (((baseFare * c.priceFactor) + (if (stopsCount == 2) 12000.0 * mult else 0.0) + dayDelta * mult) / 100.0).roundToInt() * 100
-            val finalFare = if (isDefault && c.code == "AI" && selectedDayOffset == 6 && cabinClass == CabinClass.ECONOMY) {
-                42500
-            } else {
-                rawFare.coerceAtLeast(3800)
-            }
+            val rawFare = (((baseFare * c.priceFactor) + (if (stopsCount == 2) 3200.0 * mult else 0.0) + dayDelta * mult) / 100.0).roundToInt() * 100
+            val finalFare = rawFare.coerceAtLeast(2400)
 
             val secondHub = if (stopsCount == 2) {
                 pickSecondaryHub(destRegion, c.primaryHubLabel, origin.iata, destination.iata)
@@ -674,6 +745,7 @@ object MockFlightData {
         destination: Airport,
         cabinClass: CabinClass,
         selectedDayOffset: Int,
+        isRoundTrip: Boolean = false,
     ): List<FlightOffer> {
         val toSpecial = AirportCatalog.isMultiModalDestination(destination)
         val specialAirport = if (toSpecial) destination else origin
@@ -729,13 +801,7 @@ object MockFlightData {
         }
 
         val gwApFallback = by[spec.defaultGatewayIata] ?: destination
-        val flightKm = FlightMath.haversineKm(
-            commercialEnd.latitude,
-            commercialEnd.longitude,
-            gwApFallback.latitude,
-            gwApFallback.longitude,
-        )
-        val baseFlightFare = ((flightKm * 5.65) + 8400).coerceIn(9500.0, 142000.0)
+        val baseFlightFare = estimateEconomyBaseInr(commercialEnd, gwApFallback, isRoundTrip).toDouble()
 
         return corridors.map { c ->
             val rawFlightChain = if (toSpecial) {

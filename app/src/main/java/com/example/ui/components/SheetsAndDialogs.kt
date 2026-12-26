@@ -739,7 +739,7 @@ fun SettingsBottomSheet(
             TactileCard(backgroundColor = SurfaceElevated, cornerRadius = 16.dp) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusDiagRow("Positions & Radar", if (dataSourceStatus.isLivePositionsConfigured) "Live API Active" else "Live Sim Feed")
-                    StatusDiagRow("14-Day Fare Engine", if (dataSourceStatus.isLiveFaresConfigured) "Live API Active" else "Live Fare Model")
+                    StatusDiagRow("14-Day Fare Engine", if (dataSourceStatus.isLiveFaresConfigured) "Google Flights / Live API" else "Calibrated Fare Model")
                     StatusDiagRow("FX Rates Feed", if (isLiveFxSynced) "open.er-api.com (Live)" else "Embedded FX Table")
                     StatusDiagRow("Radar Basemap", "Aspect-Locked 2D Vector")
                 }
@@ -947,6 +947,7 @@ fun FlightOfferDetailSheet(
     currency: CurrencyOption,
     forecast: List<FarePoint> = emptyList(),
     allOffers: List<FlightOffer> = emptyList(),
+    livePriceInsights: com.example.data.model.PriceInsightsData? = null,
     onTrackLive: () -> Unit,
     onWatchRoute: () -> Unit,
     onAddToExpenses: () -> Unit,
@@ -1134,6 +1135,7 @@ fun FlightOfferDetailSheet(
                 forecast = forecast,
                 allOffers = allOffers,
                 currency = currency,
+                liveInsights = livePriceInsights,
             )
 
             // Copy summary & Add to Expenses utility row

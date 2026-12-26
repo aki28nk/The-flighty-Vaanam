@@ -497,7 +497,14 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsInfoRow("Positions & Radar", if (state.dataSourceStatus.isLivePositionsConfigured) "Live API Active" else "Live Sim Feed")
-                    SettingsInfoRow("Fare Engine", if (state.dataSourceStatus.isLiveFaresConfigured) "Live API Active" else "Route Fare Model")
+                    SettingsInfoRow(
+                        "Fare Engine",
+                        when {
+                            state.isLiveFareData -> "Google Flights (Live)"
+                            state.dataSourceStatus.isLiveFaresConfigured -> state.fareProviderLabel
+                            else -> "Calibrated Fare Model"
+                        }
+                    )
                     SettingsInfoRow("FX Rates", if (state.isLiveFxSynced) "open.er-api.com (Live)" else "Offline Table")
                     SettingsInfoRow("Repository", sync.repoSlug)
                     SettingsInfoRow("Booking Handoff", "Google Flights, Skyscanner, MMT, Kayak")
