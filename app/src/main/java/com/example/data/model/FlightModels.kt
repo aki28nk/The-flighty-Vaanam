@@ -88,6 +88,25 @@ data class FarePoint(
     val isCheapest: Boolean = false,
 )
 
+enum class TransportMode(val label: String, val badge: String) {
+    FLIGHT("Flight", "FLIGHT"),
+    SHIP("Expedition Cruise Ship", "SHIP"),
+    FERRY("Ferry / Supply Ship", "FERRY"),
+    RAIL("Rail / Train", "RAIL"),
+    ROAD("Road Transfer", "ROAD"),
+}
+
+@Immutable
+data class MultiModalInfo(
+    val destinationName: String,
+    val gatewayCity: String,
+    val gatewayIata: String,
+    val primaryNonFlightMode: TransportMode,
+    val modeSummary: String,
+    val bannerMessage: String,
+    val travelerNotes: List<String>,
+)
+
 @Immutable
 data class TripLeg(
     val fromIata: String,
@@ -97,6 +116,7 @@ data class TripLeg(
     val durationText: String,
     val layoverText: String? = null,
     val isExpeditionOrCharter: Boolean = false,
+    val transportMode: TransportMode = TransportMode.FLIGHT,
 )
 
 @Immutable
@@ -115,6 +135,7 @@ data class FlightOffer(
     val stopsText: String,
     val stopPathLabel: String = "",
     val legs: List<TripLeg> = emptyList(),
+    val multiModalInfo: MultiModalInfo? = null,
     val isDirect: Boolean,
     val priceInr: Int,
     val aircraft: String,
@@ -268,7 +289,7 @@ enum class GitHubSyncState {
 data class GitHubSyncStatus(
     val state: GitHubSyncState = GitHubSyncState.IDLE,
     val repoSlug: String = "aki28nk/The-flighty-Vaanam",
-    val installedVersion: String = "1.0.7",
+    val installedVersion: String = "1.0.9",
     val latestTag: String? = null,
     val releaseNotes: String? = null,
     val fullReleaseNotes: String? = null,

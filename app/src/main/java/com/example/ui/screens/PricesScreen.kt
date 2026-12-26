@@ -72,6 +72,7 @@ import com.example.data.repository.AirportCatalog
 import com.example.ui.components.AirlineLogoBadge
 import com.example.ui.components.AutoTripPlanCard
 import com.example.ui.components.MonochromeDivider
+import com.example.ui.components.MultiModalStatusBanner
 import com.example.ui.components.SectionHeaderLabel
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TactileCard
@@ -381,10 +382,20 @@ fun PricesScreen(
             }
         }
 
-        // Automatic step-by-step trip plan card for the selected route
+        // Multi-modal status banner + automatic step-by-step trip plan card
         val planOffer = displayedOffers.firstOrNull() ?: state.offers.firstOrNull()
         val isExpeditionRoute = AirportCatalog.isExpeditionDestination(state.searchQuery.origin) ||
             AirportCatalog.isExpeditionDestination(state.searchQuery.destination)
+        val multiInfo = planOffer?.multiModalInfo
+        if (multiInfo != null) {
+            item {
+                MultiModalStatusBanner(
+                    message = multiInfo.bannerMessage,
+                    modeSummary = multiInfo.modeSummary,
+                    accentMode = multiInfo.primaryNonFlightMode,
+                )
+            }
+        }
         if (planOffer != null && planOffer.legs.isNotEmpty()) {
             item {
                 AutoTripPlanCard(

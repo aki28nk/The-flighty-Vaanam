@@ -40,8 +40,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -84,6 +86,7 @@ import com.example.data.model.LiveFlight
 import com.example.data.model.MapLayerMode
 import com.example.data.repository.WorldGeoData
 import com.example.ui.components.InlineRouteConnector
+import com.example.ui.components.LiveFlightPickerSheet
 import com.example.ui.components.RouteProgressTrack
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TactileCard
@@ -121,12 +124,14 @@ fun LiveMapScreen(
     state: VaanamUiState,
     onSearchChange: (String) -> Unit,
     onSelectFlight: (String) -> Unit,
+    onRefreshFlights: () -> Unit,
     onSetMapLayer: (MapLayerMode) -> Unit,
     onCycleLayer: () -> Unit,
     onOpenAlertsForFlight: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberVaanamHaptics()
+    var showFlightPicker by remember { mutableStateOf(false) }
 
     var targetCenterX by remember { mutableFloatStateOf(FlightMath.lonToNormX(48.0)) }
     var targetCenterY by remember { mutableFloatStateOf(FlightMath.latToNormY(28.0)) }
@@ -636,7 +641,61 @@ fun LiveMapScreen(
                         color = CrispWhite,
                     )
                 }
-                StatusPill(text = "${flightsToRender.size} LIVE • ${state.mapLayerMode.label.uppercase()}")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = CrispWhite,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptics.tap()
+                                showFlightPicker = true
+                            }
+                            .testTag("map_choose_flight_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Rounded.Flight, contentDescription = "Choose flight", tint = AmoledBlack, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = "CHOOSE (${flightsToRender.size})",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmoledBlack,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = SurfaceMatte,
+                        border = BorderStroke(1.dp, BorderStrong),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptics.confirm()
+                                onRefreshFlights()
+                            }
+                            .testTag("map_refresh_flights_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh live flights", tint = CrispWhite, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = "FRESH",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrispWhite,
+                            )
+                        }
+                    }
+                }
             }
 
             Surface(
@@ -847,23 +906,57 @@ fun LiveMapScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     RouteProgressTrack(progress = flight.progress, height = 18.dp)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = String.format(Locale.US, "%.2f°, %.2f° • ETA %s", livePos.first, livePos.second, flight.etaText),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 9.5.sp,
                             color = TextTertiary,
                         )
-                        Text(
-                            text = "${flight.terminal} • ${flight.gate}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CrispWhite,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "SWITCH",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPositive,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        haptics.tap()
+                                        showFlightPicker = true
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("card_switch_flight_button"),
+                            )
+                            Text(
+                                text = "${flight.terminal} • ${flight.gate}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrispWhite,
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        if (showFlightPicker) {
+            LiveFlightPickerSheet(
+                flights = state.liveFlights,
+                selectedFlightId = selectedFlight?.id,
+                lastRefreshedLabel = state.lastLiveTickTime,
+                onSelectFlight = { picked ->
+                    onSelectFlight(picked.id)
+                    focusOnFlight(picked)
+                    showFlightPicker = false
+                },
+                onRefreshFlights = {
+                    onRefreshFlights()
+                },
+                onDismiss = { showFlightPicker = false },
+            )
         }
     }
 }

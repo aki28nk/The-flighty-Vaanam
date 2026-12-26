@@ -78,6 +78,7 @@ import com.example.data.model.CabinClass
 import com.example.data.model.CountryGroup
 import com.example.data.model.CurrencyOption
 import com.example.data.model.DataSourceStatus
+import com.example.data.model.FarePoint
 import com.example.data.model.FlightOffer
 import com.example.data.model.GitHubSyncState
 import com.example.data.model.GitHubSyncStatus
@@ -944,6 +945,8 @@ fun FlightOfferDetailSheet(
     offer: FlightOffer,
     searchQuery: SearchQuery,
     currency: CurrencyOption,
+    forecast: List<FarePoint> = emptyList(),
+    allOffers: List<FlightOffer> = emptyList(),
     onTrackLive: () -> Unit,
     onWatchRoute: () -> Unit,
     onAddToExpenses: () -> Unit,
@@ -1022,6 +1025,14 @@ fun FlightOfferDetailSheet(
                 }
             }
 
+            offer.multiModalInfo?.let { mm ->
+                MultiModalStatusBanner(
+                    message = mm.bannerMessage,
+                    modeSummary = mm.modeSummary,
+                    accentMode = mm.primaryNonFlightMode,
+                )
+            }
+
             if (offer.legs.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -1043,7 +1054,7 @@ fun FlightOfferDetailSheet(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (offer.legs.any { it.isExpeditionOrCharter }) StatusWarning else CrispWhite,
+                                color = if (offer.multiModalInfo != null || offer.legs.any { it.isExpeditionOrCharter }) StatusWarning else CrispWhite,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1055,6 +1066,13 @@ fun FlightOfferDetailSheet(
                         }
                     }
                 }
+            }
+
+            offer.multiModalInfo?.let { mm ->
+                TravelerNotesCard(
+                    notes = mm.travelerNotes,
+                    accentMode = mm.primaryNonFlightMode,
+                )
             }
 
             // Trusted Booking Platforms (pre-filled route, dates, pax & cabin)
@@ -1109,6 +1127,14 @@ fun FlightOfferDetailSheet(
                     }
                 }
             }
+
+            // Google Flights-style Price Range Bar (Lowest / Typical / Highest + Best Time / Too Expensive)
+            AirlinePriceInsightBar(
+                offer = offer,
+                forecast = forecast,
+                allOffers = allOffers,
+                currency = currency,
+            )
 
             // Copy summary & Add to Expenses utility row
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

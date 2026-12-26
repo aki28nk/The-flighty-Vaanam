@@ -10,6 +10,7 @@ import com.example.data.model.CurrencyOption
 import com.example.data.model.FlightOffer
 import com.example.data.model.SearchQuery
 import com.example.data.model.TripType
+import com.example.data.repository.AirportCatalog
 import java.net.URLEncoder
 import java.util.Calendar
 import java.util.Locale
@@ -99,12 +100,16 @@ object BookingHandoffHelper {
     fun buildBookingPartners(offer: FlightOffer, query: SearchQuery): List<BookingPartner> {
         val rawOrigin = offer.originIata.uppercase(Locale.US)
         val rawDest = offer.destinationIata.uppercase(Locale.US)
-        val isAntarcticaOrigin = rawOrigin == "TNM"
-        val isAntarcticaDest = rawDest == "TNM"
-        val gatewayIata = if (offer.stopPathLabel.contains("PUQ")) "PUQ" else "USH"
-        val origin = if (isAntarcticaOrigin) gatewayIata else rawOrigin
-        val dest = if (isAntarcticaDest) gatewayIata else rawDest
-        val gatewayNote = if (isAntarcticaDest || isAntarcticaOrigin) {
+        val mm = offer.multiModalInfo
+        val gatewayIata = mm?.gatewayIata?.uppercase(Locale.US)
+            ?: if (offer.stopPathLabel.contains("PUQ")) "PUQ" else "USH"
+        val isSpecialOrigin = AirportCatalog.isMultiModalIata(rawOrigin)
+        val isSpecialDest = AirportCatalog.isMultiModalIata(rawDest)
+        val origin = if (isSpecialOrigin) gatewayIata else rawOrigin
+        val dest = if (isSpecialDest) gatewayIata else rawDest
+        val gatewayNote = if (mm != null) {
+            "Books commercial flight leg via ${mm.gatewayCity} ($gatewayIata)"
+        } else if (isSpecialDest || isSpecialOrigin) {
             "Books commercial leg via $gatewayIata gateway"
         } else null
         val departDay = query.departEpochDay ?: fallbackDepartEpochDay()
@@ -214,16 +219,15 @@ object BookingHandoffHelper {
         val retText = if (query.tripType == TripType.ROUND_TRIP) {
             query.returnFullLabel ?: query.returnDateLabel
         } else null
-        val isPolar = offer.originIata.equals("TNM", ignoreCase = true) ||
-            offer.destinationIata.equals("TNM", ignoreCase = true)
-        val gatewayIata = if (offer.stopPathLabel.contains("PUQ")) "PUQ" else "USH"
+        val mm = offer.multiModalInfo
+        val gatewayIata = mm?.gatewayIata ?: if (offer.stopPathLabel.contains("PUQ")) "PUQ" else "USH"
         val summary = buildString {
             append("${offer.airlineName} ${offer.flightNumber} • ${offer.originIata} → ${offer.destinationIata}\n")
             if (offer.stopPathLabel.isNotBlank()) {
                 append("Trip Plan: ${offer.stopPathLabel}\n")
             }
-            if (isPolar) {
-                append("Note: No direct commercial flights to Antarctica. Final leg via $gatewayIata is expedition charter / polar ship.\n")
+            if (mm != null) {
+                append("Multi-modal: Flights via ${mm.gatewayCity} ($gatewayIata) + ${mm.modeSummary}.\n")
             }
             append("Depart: $depText (${offer.departTime}) • Arrive: ${offer.arrivalTime} • ${offer.durationText} (${offer.stopsText})\n")
             if (retText != null) append("Return: $retText\n")

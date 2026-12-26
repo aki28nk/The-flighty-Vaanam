@@ -165,6 +165,7 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
     private val fareService: FareForecastService = DefaultFareForecastService()
     private val preferencesStore = PreferencesStore(application.applicationContext)
     private var lastNotifiedReleaseTag: String? = null
+    private var liveFeedBatchIndex: Int = 0
 
     private val _uiState = MutableStateFlow(VaanamUiState())
     val uiState: StateFlow<VaanamUiState> = _uiState.asStateFlow()
@@ -974,6 +975,23 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectLiveFlight(flightId: String) {
         _uiState.update { it.copy(selectedFlightId = flightId) }
+    }
+
+    fun refreshLiveFlightsNow() {
+        liveFeedBatchIndex += 1
+        val freshList = MockFlightData.freshLiveFlightsBatch(liveFeedBatchIndex)
+        val spotlight = freshList.firstOrNull()
+        val nowStamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        _uiState.update { state ->
+            val keepCurrent = freshList.any { it.id == state.selectedFlightId }
+            state.copy(
+                liveFlights = freshList,
+                selectedFlightId = if (keepCurrent) state.selectedFlightId else (spotlight?.id ?: state.selectedFlightId),
+                lastLiveTickTime = "LIVE • $nowStamp",
+                statusMessage = "Radar refreshed • ${freshList.size} live flights",
+            )
+        }
+        pushWidgetsSnapshot()
     }
 
     fun setMapLayer(mode: MapLayerMode) {

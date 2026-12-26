@@ -8,6 +8,8 @@ import com.example.data.model.FarePoint
 import com.example.data.model.FlightAlert
 import com.example.data.model.FlightOffer
 import com.example.data.model.LiveFlight
+import com.example.data.model.MultiModalInfo
+import com.example.data.model.TransportMode
 import com.example.data.model.TripLeg
 import com.example.data.model.WatchedRoute
 import com.example.util.FlightMath
@@ -101,15 +103,10 @@ object MockFlightData {
         selectedDayOffset: Int,
     ): List<FlightOffer> {
         if (origin.iata == destination.iata) return emptyList()
-        if (AirportCatalog.isExpeditionDestination(origin) ||
-            AirportCatalog.isExpeditionDestination(destination)
+        if (AirportCatalog.isMultiModalDestination(origin) ||
+            AirportCatalog.isMultiModalDestination(destination)
         ) {
-            return buildExpeditionOffers(origin, destination, cabinClass, selectedDayOffset)
-        }
-        if (AirportCatalog.isNonCommercialRegion(origin.countryCode) ||
-            AirportCatalog.isNonCommercialRegion(destination.countryCode)
-        ) {
-            return emptyList()
+            return buildMultiModalOffers(origin, destination, cabinClass, selectedDayOffset)
         }
 
         val bothCurated = AirportCatalog.isCuratedAirport(origin.iata) &&
@@ -448,155 +445,419 @@ object MockFlightData {
         }
     }
 
+    private data class MultiModalSpec(
+        val destinationLabel: String,
+        val defaultGatewayIata: String,
+        val gatewayCity: String,
+        val primaryMode: TransportMode,
+        val modeSummary: String,
+        val transferCarrier: String,
+        val transferDurationText: String,
+        val transferMinutes: Int,
+        val transferLegLabel: String,
+        val transferFareInr: Int,
+        val travelerNotes: List<String>,
+        val layoverNote: String,
+    )
+
+    private fun multiModalSpecFor(airport: Airport): MultiModalSpec {
+        return when (airport.iata.uppercase()) {
+            "TNM" -> MultiModalSpec(
+                destinationLabel = "Antarctica",
+                defaultGatewayIata = "USH",
+                gatewayCity = "Ushuaia",
+                primaryMode = TransportMode.SHIP,
+                modeSummary = "Expedition Cruise Ship",
+                transferCarrier = "IAATO Expedition Cruise Ship (or Polar Charter)",
+                transferDurationText = "~2d sailing (48h) / ~2h 15m charter",
+                transferMinutes = 2880,
+                transferLegLabel = "Expedition cruise across Drake Passage",
+                transferFareInr = 28000,
+                layoverNote = "Board Expedition Cruise Ship / Polar Charter at port (weather-dependent overnight buffer)",
+                travelerNotes = listOf(
+                    "Seasonal window: Best expedition sailings operate November – March (Austral summer).",
+                    "Separate booking: Reserve the ship or polar charter directly with an IAATO-licensed operator.",
+                    "Visa & entry: Check Argentina (USH) or Chile (PUQ) transit/entry rules before departure.",
+                    "Packing: Polar outerwear, motion-sickness gear, and expedition insurance are required.",
+                ),
+            )
+            "SGX" -> MultiModalSpec(
+                destinationLabel = "South Georgia",
+                defaultGatewayIata = "USH",
+                gatewayCity = "Ushuaia",
+                primaryMode = TransportMode.SHIP,
+                modeSummary = "Expedition Cruise Ship",
+                transferCarrier = "South Atlantic Expedition Vessel",
+                transferDurationText = "~3d sailing",
+                transferMinutes = 4320,
+                transferLegLabel = "Ocean crossing to Grytviken",
+                transferFareInr = 34000,
+                layoverNote = "Embargo / port check-in in Ushuaia • Allow 1 extra day buffer for weather",
+                travelerNotes = listOf(
+                    "Seasonal access: Voyages typically run October – March only.",
+                    "Separate booking: South Georgia permits and landing fees are bundled by expedition operators.",
+                    "Biosecurity: Strict gear vacuuming & cleaning required prior to island landing.",
+                ),
+            )
+            "VAT" -> MultiModalSpec(
+                destinationLabel = "Vatican City",
+                defaultGatewayIata = "FCO",
+                gatewayCity = "Rome",
+                primaryMode = TransportMode.RAIL,
+                modeSummary = "Rail / Road",
+                transferCarrier = "Leonardo Express Train + Rome Metro Line A (or Taxi)",
+                transferDurationText = "~50m",
+                transferMinutes = 50,
+                transferLegLabel = "Rail & city transfer to Vatican City",
+                transferFareInr = 1900,
+                layoverNote = "Exit Rome Fiumicino (FCO) → Follow signs for Trenitalia Rail Station",
+                travelerNotes = listOf(
+                    "No border airport: Vatican City is reached overland through Rome (FCO/CIA).",
+                    "Visa: A valid Schengen visa is required to enter Italy before walking into Vatican City.",
+                    "Separate tickets: Buy Leonardo Express / Metro tickets at the station or Trenitalia app.",
+                    "Dress code: Shoulders and knees must be covered inside St. Peter's Basilica.",
+                ),
+            )
+            "MON" -> MultiModalSpec(
+                destinationLabel = "Monaco",
+                defaultGatewayIata = "NCE",
+                gatewayCity = "Nice",
+                primaryMode = TransportMode.RAIL,
+                modeSummary = "Rail / Road",
+                transferCarrier = "SNCF TER Coastal Rail (or A8 Express Bus / Taxi)",
+                transferDurationText = "~25m",
+                transferMinutes = 25,
+                transferLegLabel = "Coastal rail transfer to Monte Carlo",
+                transferFareInr = 1200,
+                layoverNote = "From Nice Airport (NCE) transfer to Nice Saint-Augustin station for TER train",
+                travelerNotes = listOf(
+                    "Frequent service: Coastal trains run every 15–30 minutes year-round along the Riviera.",
+                    "Visa: Schengen visa covering France grants overland entry into Monaco.",
+                    "Tip: Sit on the right side departing Nice for Mediterranean sea views; book taxis separately.",
+                ),
+            )
+            "SMR" -> MultiModalSpec(
+                destinationLabel = "San Marino",
+                defaultGatewayIata = "BLQ",
+                gatewayCity = "Bologna",
+                primaryMode = TransportMode.ROAD,
+                modeSummary = "Rail / Road",
+                transferCarrier = "Trenitalia to Rimini + Bonelli Express Shuttle",
+                transferDurationText = "~2h 05m",
+                transferMinutes = 125,
+                transferLegLabel = "Rail + mountain shuttle to San Marino",
+                transferFareInr = 2600,
+                layoverNote = "Take Marconi Express → Bologna Centrale → Rimini station → Bonelli bus",
+                travelerNotes = listOf(
+                    "Year-round access: Hourly trains connect Bologna to Rimini, then 50m bus uphill.",
+                    "Visa: Schengen visa required for entry into Italy.",
+                    "Tickets: Purchase Rimini–San Marino shuttle tickets onboard or via Bonelli Bus.",
+                ),
+            )
+            "AND" -> MultiModalSpec(
+                destinationLabel = "Andorra",
+                defaultGatewayIata = "BCN",
+                gatewayCity = "Barcelona",
+                primaryMode = TransportMode.ROAD,
+                modeSummary = "Road Transfer",
+                transferCarrier = "AndBus / DirectBus Express Coach (or Rental Car)",
+                transferDurationText = "~3h 15m",
+                transferMinutes = 195,
+                transferLegLabel = "Scenic Pyrenees coach to Andorra la Vella",
+                transferFareInr = 3400,
+                layoverNote = "Board direct coach right outside Barcelona El Prat (BCN) Terminal 1/2",
+                travelerNotes = listOf(
+                    "Multiple-entry Schengen visa: Required since you exit Spain into Andorra and return via Spain/France.",
+                    "Seasonal weather: Carry snow chains if driving independently in winter (Dec – Mar).",
+                    "Separate booking: Reserve AndBus or DirectBus seats online in advance during ski season.",
+                ),
+            )
+            "LIE" -> MultiModalSpec(
+                destinationLabel = "Liechtenstein",
+                defaultGatewayIata = "ZRH",
+                gatewayCity = "Zurich",
+                primaryMode = TransportMode.RAIL,
+                modeSummary = "Rail / Road",
+                transferCarrier = "SBB InterCity Train to Sargans + LIEmobil Bus #11",
+                transferDurationText = "~1h 40m",
+                transferMinutes = 100,
+                transferLegLabel = "Alpine rail + bus transfer to Vaduz",
+                transferFareInr = 3100,
+                layoverNote = "Board SBB train from Zurich Airport (ZRH) underground station → change at Sargans",
+                travelerNotes = listOf(
+                    "Year-round service: SBB trains and yellow LIEmobil buses run smoothly every 30 minutes.",
+                    "Visa: Liechtenstein is in the Schengen Area — Swiss entry covers Vaduz.",
+                    "Tickets: Swiss Travel Pass or SBB Mobile app covers the full train + bus journey.",
+                ),
+            )
+            "PCN" -> MultiModalSpec(
+                destinationLabel = "Pitcairn Islands",
+                defaultGatewayIata = "PPT",
+                gatewayCity = "Tahiti",
+                primaryMode = TransportMode.FERRY,
+                modeSummary = "Ferry / Supply Ship",
+                transferCarrier = "Domestic Flight to Mangareva + MV Silver Supporter Supply Ship",
+                transferDurationText = "~32h sea voyage",
+                transferMinutes = 1920,
+                transferLegLabel = "Supply vessel crossing to Adamstown",
+                transferFareInr = 45000,
+                layoverNote = "Overnight in Tahiti (PPT) • Connect to weekly Mangareva flight & quarterly supply ship",
+                travelerNotes = listOf(
+                    "Limited schedule: Supply vessel runs only a few times per quarter — book months ahead.",
+                    "Separate booking: Confirm berths directly with Pitcairn Island Tourism Office.",
+                    "Clearance: Advance landing clearance and travel medical evacuation insurance are mandatory.",
+                ),
+            )
+            "BVT" -> MultiModalSpec(
+                destinationLabel = "Bouvet Island",
+                defaultGatewayIata = "CPT",
+                gatewayCity = "Cape Town",
+                primaryMode = TransportMode.SHIP,
+                modeSummary = "Expedition Cruise Ship",
+                transferCarrier = "Ice-Class Research / Expedition Vessel",
+                transferDurationText = "~7d ocean voyage",
+                transferMinutes = 10080,
+                transferLegLabel = "Remote sub-Antarctic voyage",
+                transferFareInr = 65000,
+                layoverNote = "Expedition staging in Cape Town (CPT) • Strictly weather & permit dependent",
+                travelerNotes = listOf(
+                    "Restricted reserve: No public port or regular passenger ferries exist on Bouvet Island.",
+                    "Permits: Special Norwegian Polar Institute authorization is required to land.",
+                    "Seasonality: Accessible only on rare summer scientific/expedition charters.",
+                ),
+            )
+            "HMD" -> MultiModalSpec(
+                destinationLabel = "Heard Island",
+                defaultGatewayIata = "PER",
+                gatewayCity = "Perth",
+                primaryMode = TransportMode.SHIP,
+                modeSummary = "Expedition Cruise Ship",
+                transferCarrier = "Southern Ocean Expedition Research Vessel",
+                transferDurationText = "~10d ocean voyage",
+                transferMinutes = 14400,
+                transferLegLabel = "Southern Ocean crossing from Australia",
+                transferFareInr = 72000,
+                layoverNote = "Expedition departure from Fremantle/Perth (PER) • Long-range vessel staging",
+                travelerNotes = listOf(
+                    "Permit required: Australian Antarctic Division strictly controls island landings.",
+                    "No infrastructure: Zero airstrips, harbors, or hotels — vessel acts as your base.",
+                    "Timing: Plan trips 12–18 months ahead with specialized expedition operators.",
+                ),
+            )
+            else -> MultiModalSpec(
+                destinationLabel = airport.city,
+                defaultGatewayIata = "DXB",
+                gatewayCity = "Dubai",
+                primaryMode = TransportMode.FERRY,
+                modeSummary = "Ship / Ferry / Road",
+                transferCarrier = "Regional Ferry / Charter Transfer",
+                transferDurationText = "~2–6h transfer",
+                transferMinutes = 240,
+                transferLegLabel = "Final ground/sea transfer to destination",
+                transferFareInr = 5500,
+                layoverNote = "Exit nearest commercial gateway airport for onward sea or ground connection",
+                travelerNotes = listOf(
+                    "Separate booking: Arrange the non-flight transfer independently with local operators.",
+                    "Visa: Verify transit and entry rules at the gateway city before booking flights.",
+                ),
+            )
+        }
+    }
+
     /**
-     * Automatically constructs realistic multi-stop itineraries to/from Antarctica (TNM)
-     * through real global hubs, South American connectors, and polar gateways (USH / PUQ).
-     * The final polar segment is explicitly marked as expedition charter / polar ship.
+     * Never returns empty for non-commercial or airport-less destinations.
+     * Combines commercial flight legs (Origin -> Hub(s) -> Gateway) with a clearly
+     * labeled alternative transport leg (Ship / Ferry / Rail / Road) and Traveler Notes.
      */
-    private fun buildExpeditionOffers(
+    private fun buildMultiModalOffers(
         origin: Airport,
         destination: Airport,
         cabinClass: CabinClass,
         selectedDayOffset: Int,
     ): List<FlightOffer> {
-        val toAntarctica = AirportCatalog.isExpeditionDestination(destination)
-        val commercialEnd = if (toAntarctica) origin else destination
-        val dayDelta = ((selectedDayOffset - 6) * 1400).coerceIn(-6000, 9000)
+        val toSpecial = AirportCatalog.isMultiModalDestination(destination)
+        val specialAirport = if (toSpecial) destination else origin
+        val commercialEnd = if (toSpecial) origin else destination
+        val spec = multiModalSpecFor(specialAirport)
+        val by = AirportCatalog.byIata
+        val isAntarctica = specialAirport.iata == "TNM"
+
+        val bannerMessage = if (toSpecial) {
+            "Direct/commercial flights are not available to ${spec.destinationLabel}, but you can reach it using a combination of flights and ${spec.modeSummary}."
+        } else {
+            "Direct/commercial flights do not depart from ${spec.destinationLabel}. Start with ${spec.modeSummary} to ${spec.gatewayCity} (${spec.defaultGatewayIata}), then fly onward to ${destination.city}."
+        }
+
+        val dayDelta = ((selectedDayOffset - 6) * 900).coerceIn(-4500, 6500)
         val mult = cabinClass.multiplier
 
-        data class PolarCorridor(
+        // For Antarctica, offer both Ushuaia (USH) and Punta Arenas (PUQ) polar gateways
+        data class CorridorOption(
             val airline: String,
             val code: String,
             val flightNo: String,
-            val globalHub: String,
-            val southHub: String,
-            val gateway: String,
+            val hubs: List<String>,
+            val gatewayIata: String,
+            val gatewayCity: String,
             val aircraft: String,
             val dep: String,
             val arr: String,
-            val baseInr: Int,
-            val extraHours: Int,
+            val priceFactor: Double,
             val seats: Int,
         )
 
-        val corridors = listOf(
-            PolarCorridor("EMIRATES", "EK", "247", "DXB", "EZE", "USH", "B777-300ER", "03:50", "14:20", 142000, 38, 6),
-            PolarCorridor("QATAR AIRWAYS", "QR", "773", "DOH", "EZE", "USH", "A350-900", "04:10", "15:10", 139000, 37, 5),
-            PolarCorridor("TURKISH AIRLINES", "TK", "015", "IST", "EZE", "USH", "B787-9", "07:05", "16:45", 134000, 41, 4),
-            PolarCorridor("KLM", "KL", "701", "AMS", "EZE", "USH", "B787-9", "01:45", "13:55", 146000, 39, 7),
-            PolarCorridor("LUFTHANSA", "LH", "510", "FRA", "EZE", "USH", "A350-900", "02:15", "15:00", 149000, 40, 3),
-            PolarCorridor("AIR FRANCE", "AF", "406", "CDG", "SCL", "PUQ", "B777-200", "02:55", "16:20", 144000, 38, 5),
-            PolarCorridor("BRITISH AIRWAYS", "BA", "251", "LHR", "SCL", "PUQ", "B787-9", "05:25", "17:10", 152000, 39, 4),
-        )
+        val corridors = if (isAntarctica) {
+            listOf(
+                CorridorOption("QATAR AIRWAYS", "QR", "773", listOf("DOH", "EZE"), "USH", "Ushuaia", "A350-900", "04:10", "15:10", 0.98, 5),
+                CorridorOption("EMIRATES", "EK", "247", listOf("DXB", "EZE"), "USH", "Ushuaia", "B777-300ER", "03:50", "14:20", 1.04, 6),
+                CorridorOption("TURKISH AIRLINES", "TK", "015", listOf("IST", "EZE"), "USH", "Ushuaia", "B787-9", "07:05", "16:45", 0.94, 4),
+                CorridorOption("AIR FRANCE", "AF", "406", listOf("CDG", "SCL"), "PUQ", "Punta Arenas", "B777-200", "02:55", "16:20", 1.02, 5),
+                CorridorOption("BRITISH AIRWAYS", "BA", "251", listOf("LHR", "SCL"), "PUQ", "Punta Arenas", "B787-9", "05:25", "17:10", 1.08, 4),
+                CorridorOption("LUFTHANSA", "LH", "510", listOf("FRA", "EZE"), "USH", "Ushuaia", "A350-900", "02:15", "15:00", 1.07, 3),
+            )
+        } else {
+            val gw = spec.defaultGatewayIata
+            val gwCity = spec.gatewayCity
+            listOf(
+                CorridorOption("EMIRATES", "EK", "543", listOf("DXB"), gw, gwCity, "B777-300ER", "03:50", "14:25", 1.02, 7),
+                CorridorOption("QATAR AIRWAYS", "QR", "529", listOf("DOH"), gw, gwCity, "A350-900", "04:10", "13:50", 0.99, 5),
+                CorridorOption("LUFTHANSA", "LH", "759", listOf("FRA"), gw, gwCity, "A350-900", "02:15", "11:45", 1.04, 4),
+                CorridorOption("AIR FRANCE", "AF", "191", listOf("CDG"), gw, gwCity, "B777-200", "02:55", "13:35", 1.06, 6),
+                CorridorOption("TURKISH AIRLINES", "TK", "717", listOf("IST"), gw, gwCity, "B787-9", "07:05", "17:20", 0.95, 6),
+                CorridorOption("ETIHAD", "EY", "271", listOf("AUH"), gw, gwCity, "B787-10", "21:40", "07:05", 0.97, 7),
+            )
+        }
 
-        val by = AirportCatalog.byIata
-        val distScale = (FlightMath.haversineKm(
+        val gwApFallback = by[spec.defaultGatewayIata] ?: destination
+        val flightKm = FlightMath.haversineKm(
             commercialEnd.latitude,
             commercialEnd.longitude,
-            (by["USH"] ?: destination).latitude,
-            (by["USH"] ?: destination).longitude,
-        ) / 15500.0).coerceIn(0.62, 1.18)
+            gwApFallback.latitude,
+            gwApFallback.longitude,
+        )
+        val baseFlightFare = ((flightKm * 5.65) + 8400).coerceIn(9500.0, 142000.0)
 
-        return corridors.map { p ->
-            val rawChain = if (toAntarctica) {
-                listOf(origin.iata, p.globalHub, p.southHub, p.gateway, destination.iata)
+        return corridors.map { c ->
+            val rawFlightChain = if (toSpecial) {
+                listOf(origin.iata) + c.hubs + listOf(c.gatewayIata)
             } else {
-                listOf(origin.iata, p.gateway, p.southHub, p.globalHub, destination.iata)
+                listOf(c.gatewayIata) + c.hubs.reversed() + listOf(destination.iata)
             }
-            val nodes = rawChain.fold(mutableListOf<String>()) { acc, code ->
+            val flightNodes = rawFlightChain.fold(mutableListOf<String>()) { acc, code ->
                 if (acc.isEmpty() || acc.last() != code) acc.add(code)
                 acc
             }
-            val stopsCount = (nodes.size - 2).coerceAtLeast(1)
-            val totalMins = ((p.extraHours * 60) * distScale).roundToInt().coerceAtLeast(14 * 60)
-            val h = totalMins / 60
-            val m = ((totalMins % 60) / 5) * 5
-            val fare = ((((p.baseInr * distScale) + dayDelta) * mult) / 100.0).roundToInt() * 100
+            val allNodes = if (toSpecial) {
+                flightNodes + listOf(destination.iata)
+            } else {
+                listOf(origin.iata) + flightNodes
+            }
+            val cleanedNodes = allNodes.fold(mutableListOf<String>()) { acc, code ->
+                if (acc.isEmpty() || acc.last() != code) acc.add(code)
+                acc
+            }
 
-            val legs = buildExpeditionLegs(
-                nodes = nodes,
-                gatewayIata = p.gateway,
-                southHub = p.southHub,
-                airlineLabel = "${p.airline} ${p.code} ${p.flightNo} • ${p.aircraft}",
-                toAntarctica = toAntarctica,
+            // Build flight legs
+            val flightLegs = mutableListOf<TripLeg>()
+            var totalFlightMins = 0
+            for (i in 0 until (flightNodes.size - 1)) {
+                val from = flightNodes[i]
+                val to = flightNodes[i + 1]
+                val fAp = by[from]
+                val tAp = by[to]
+                val legKm = if (fAp != null && tAp != null) {
+                    FlightMath.haversineKm(fAp.latitude, fAp.longitude, tAp.latitude, tAp.longitude)
+                } else 2800.0
+                val estMins = ((legKm / 810.0) * 60.0).roundToInt().coerceAtLeast(85)
+                totalFlightMins += estMins
+
+                val isLastFlightLeg = (i == flightNodes.lastIndex - 1)
+                val carrierText = when {
+                    isAntarctica && (to == c.gatewayIata || from == c.gatewayIata) ->
+                        "Regional connector • Aerolíneas / LATAM"
+                    else -> "${c.airline} ${c.code} ${c.flightNo} • ${c.aircraft}"
+                }
+                val label = when {
+                    to == c.gatewayIata && toSpecial -> "Flight to gateway (${c.gatewayCity})"
+                    from == c.gatewayIata && !toSpecial -> "Depart gateway (${c.gatewayCity})"
+                    i == 0 && toSpecial -> "Flight to layover hub"
+                    i == flightNodes.lastIndex - 1 && !toSpecial -> "Final flight to ${destination.city}"
+                    else -> "Connecting flight leg"
+                }
+                val layover = when {
+                    isLastFlightLeg && toSpecial -> spec.layoverNote
+                    isLastFlightLeg && !toSpecial -> null
+                    else -> "Transit layover in $to • ~2h 45m"
+                }
+                if (!isLastFlightLeg || toSpecial) totalFlightMins += 165
+
+                flightLegs += TripLeg(
+                    fromIata = from,
+                    toIata = to,
+                    label = label,
+                    carrierOrMode = carrierText,
+                    durationText = formatMinutes(estMins),
+                    layoverText = layover,
+                    isExpeditionOrCharter = false,
+                    transportMode = TransportMode.FLIGHT,
+                )
+            }
+
+            // Build non-flight transfer leg
+            val transferLeg = TripLeg(
+                fromIata = if (toSpecial) c.gatewayIata else origin.iata,
+                toIata = if (toSpecial) destination.iata else c.gatewayIata,
+                label = "${spec.primaryMode.label} • ${spec.transferLegLabel}",
+                carrierOrMode = spec.transferCarrier,
+                durationText = spec.transferDurationText,
+                layoverText = if (!toSpecial) "Check-in at ${c.gatewayCity} (${c.gatewayIata}) airport for flight" else null,
+                isExpeditionOrCharter = spec.primaryMode == TransportMode.SHIP || spec.primaryMode == TransportMode.FERRY,
+                transportMode = spec.primaryMode,
+            )
+
+            val allLegs = if (toSpecial) flightLegs + transferLeg else listOf(transferLeg) + flightLegs
+            val totalMins = (totalFlightMins + spec.transferMinutes).coerceAtLeast(180)
+            val totalFare = ((((baseFlightFare * c.priceFactor) + spec.transferFareInr + dayDelta) * mult) / 100.0).roundToInt() * 100
+            val flightStopCount = (flightNodes.size - 2).coerceAtLeast(0)
+            val stopsLabel = if (flightStopCount == 0) {
+                "1 Flight + ${spec.primaryMode.badge}"
+            } else {
+                "$flightStopCount Stop${if (flightStopCount > 1) "s" else ""} + ${spec.primaryMode.badge}"
+            }
+
+            val multiInfo = MultiModalInfo(
+                destinationName = spec.destinationLabel,
+                gatewayCity = c.gatewayCity,
+                gatewayIata = c.gatewayIata,
+                primaryNonFlightMode = spec.primaryMode,
+                modeSummary = spec.modeSummary,
+                bannerMessage = bannerMessage,
+                travelerNotes = spec.travelerNotes,
             )
 
             FlightOffer(
-                id = "${p.code}${p.flightNo}_${origin.iata}_${destination.iata}_EXP",
-                airlineName = p.airline,
-                airlineCode = p.code,
-                flightNumber = "${p.code} ${p.flightNo}",
+                id = "${c.code}${c.flightNo}_${origin.iata}_${destination.iata}_MM",
+                airlineName = c.airline,
+                airlineCode = c.code,
+                flightNumber = "${c.code} ${c.flightNo}",
                 originIata = origin.iata,
                 destinationIata = destination.iata,
-                departTime = p.dep,
-                arrivalTime = p.arr,
-                nextDayOffset = (totalMins / (24 * 60)).coerceIn(1, 2),
-                durationText = "${h}h ${m.toString().padStart(2, '0')}m",
+                departTime = c.dep,
+                arrivalTime = c.arr,
+                nextDayOffset = (totalMins / (24 * 60)).coerceIn(0, 3),
+                durationText = formatMinutesLong(totalMins),
                 durationMinutes = totalMins,
-                stopsText = "$stopsCount Stops • Polar Gateway",
-                stopPathLabel = nodes.joinToString(" → "),
-                legs = legs,
+                stopsText = stopsLabel,
+                stopPathLabel = cleanedNodes.joinToString(" → "),
+                legs = allLegs,
+                multiModalInfo = multiInfo,
                 isDirect = false,
-                priceInr = fare.coerceAtLeast(48000),
-                aircraft = "${p.aircraft} + Polar Charter",
-                badgeText = "AUTO PLAN",
-                seatsLeft = p.seats,
+                priceInr = totalFare.coerceAtLeast(6500),
+                aircraft = "${c.aircraft} + ${spec.primaryMode.badge}",
+                badgeText = "FLIGHT + ${spec.primaryMode.badge}",
+                seatsLeft = c.seats,
             )
         }.sortedBy { it.priceInr }
-    }
-
-    private fun buildExpeditionLegs(
-        nodes: List<String>,
-        gatewayIata: String,
-        southHub: String,
-        airlineLabel: String,
-        toAntarctica: Boolean,
-    ): List<TripLeg> {
-        val by = AirportCatalog.byIata
-        val legCount = (nodes.size - 1).coerceAtLeast(1)
-        return (0 until legCount).map { idx ->
-            val from = nodes[idx]
-            val to = nodes[idx + 1]
-            val fromAp = by[from]
-            val toAp = by[to]
-            val isPolarLeg = from == "TNM" || to == "TNM"
-            val legKm = if (fromAp != null && toAp != null) {
-                FlightMath.haversineKm(fromAp.latitude, fromAp.longitude, toAp.latitude, toAp.longitude)
-            } else 1200.0
-            val estMins = if (isPolarLeg) 135 else ((legKm / 810.0) * 60.0).roundToInt().coerceAtLeast(90)
-
-            val carrierOrMode = when {
-                isPolarLeg -> "Expedition Charter / Polar Ship • No scheduled airline"
-                (to == gatewayIata && toAntarctica) || (from == gatewayIata && !toAntarctica) ->
-                    "Regional connector • Aerolíneas / LATAM"
-                else -> airlineLabel
-            }
-            val label = when {
-                isPolarLeg && toAntarctica -> "Polar expedition leg • King George Island"
-                isPolarLeg && !toAntarctica -> "Polar exit leg • Return to gateway"
-                to == gatewayIata && toAntarctica -> "Transfer to Antarctic gateway"
-                to == southHub && toAntarctica -> "Long-haul to South America"
-                idx == 0 -> "Depart to international hub"
-                idx == legCount - 1 -> "Final arrival leg"
-                else -> "Connecting commercial leg"
-            }
-            val layoverText = when {
-                idx == legCount - 1 -> null
-                to == gatewayIata -> "Expedition check-in at $gatewayIata • Weather-dependent (overnight buffer)"
-                to == southHub -> "Transit & immigration buffer in $southHub • ~3h 30m"
-                else -> "Hub transit in $to • ~3h 15m layover"
-            }
-
-            TripLeg(
-                fromIata = from,
-                toIata = to,
-                label = label,
-                carrierOrMode = carrierOrMode,
-                durationText = if (isPolarLeg) "~2h 15m charter" else formatMinutes(estMins),
-                layoverText = layoverText,
-                isExpeditionOrCharter = isPolarLeg,
-            )
-        }
     }
 
     private fun formatMinutes(minutes: Int): String {
@@ -604,6 +865,13 @@ object MockFlightData {
         val h = rounded / 60
         val m = rounded % 60
         return "${h}h ${m.toString().padStart(2, '0')}m"
+    }
+
+    private fun formatMinutesLong(minutes: Int): String {
+        val d = minutes / (24 * 60)
+        val h = (minutes % (24 * 60)) / 60
+        val m = ((minutes % 60) / 5) * 5
+        return if (d > 0) "${d}d ${h}h" else "${h}h ${m.toString().padStart(2, '0')}m"
     }
 
     fun initialLiveFlights(): List<LiveFlight> {
@@ -680,6 +948,96 @@ object MockFlightData {
             create("LX155", "LX 155", "SWISS", "LX", "BOM", "ZRH", "A330-300", 37000, 499, 0.64f, 540, "IN FLIGHT • ON TIME", false, 0, "Terminal E", "Gate E33", "03:20", "08:40", "Belt 16"),
             create("AA100", "AA 100", "AMERICAN AIR", "AA", "JFK", "LHR", "B777-300ER", 39000, 524, 0.61f, 435, "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate 19", "18:20", "06:35", "Belt 8"),
         )
+    }
+
+    /**
+     * Rotates fresh active international flights into the Live Radar when the user refreshes.
+     */
+    fun freshLiveFlightsBatch(batchIndex: Int): List<LiveFlight> {
+        val base = initialLiveFlights()
+        val by = AirportCatalog.byIata
+        fun extra(
+            id: String,
+            flightNo: String,
+            airline: String,
+            code: String,
+            from: String,
+            to: String,
+            aircraft: String,
+            alt: Int,
+            spd: Int,
+            progress: Float,
+            totalMins: Int,
+            status: String,
+            delayed: Boolean,
+            delayMins: Int,
+            term: String,
+            gate: String,
+            dep: String,
+            arr: String,
+        ): LiveFlight? {
+            val orig = by[from] ?: return null
+            val dest = by[to] ?: return null
+            val pos = FlightMath.interpolate(orig.latitude, orig.longitude, dest.latitude, dest.longitude, progress)
+            val bearing = FlightMath.bearingDeg(pos.first, pos.second, dest.latitude, dest.longitude)
+            val remSec = ((totalMins * 60) * (1f - progress)).roundToInt().coerceAtLeast(180)
+            return LiveFlight(
+                id = id,
+                flightNumber = flightNo,
+                airlineName = airline,
+                airlineCode = code,
+                origin = orig,
+                destination = dest,
+                aircraft = aircraft,
+                altitudeFt = alt,
+                speedKts = spd,
+                headingDeg = bearing,
+                progress = progress,
+                totalMinutes = totalMins,
+                etaText = FlightMath.formatDurationFromProgress(totalMins, progress),
+                remainingSeconds = remSec,
+                statusText = status,
+                isDelayed = delayed,
+                delayMinutes = delayMins,
+                terminal = term,
+                gate = gate,
+                departTime = dep,
+                arrivalTime = arr,
+                baggageBelt = "Belt ${(id.hashCode() and 7) + 1}",
+            )
+        }
+
+        val extrasPool = listOfNotNull(
+            extra("AI101", "AI 101", "AIR INDIA", "AI", "DEL", "JFK", "A350-900", 39000, 522, 0.34f, 890, "IN FLIGHT • ON TIME", false, 0, "Terminal 4", "Gate A5", "01:40", "07:00"),
+            extra("EK501", "EK 501", "EMIRATES", "EK", "BOM", "DXB", "A380-800", 38000, 508, 0.55f, 195, "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate B14", "04:30", "06:15"),
+            extra("SQ529", "SQ 529", "SINGAPORE AIR", "SQ", "BLR", "SIN", "B787-10", 37000, 496, 0.41f, 270, "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate F31", "23:45", "06:45"),
+            extra("QR579", "QR 579", "QATAR AIRWAYS", "QR", "DEL", "DOH", "B777-300ER", 40000, 514, 0.67f, 255, "DELAYED 15M", true, 15, "Terminal 1", "Gate C8", "09:50", "11:45"),
+            extra("BA143", "BA 143", "BRITISH AIRWAYS", "BA", "DEL", "LHR", "B787-9", 36000, 502, 0.29f, 570, "IN FLIGHT • ON TIME", false, 0, "Terminal 5", "Gate B34", "10:15", "15:10"),
+            extra("AF225", "AF 225", "AIR FRANCE", "AF", "DEL", "CDG", "A350-900", 38000, 510, 0.52f, 540, "IN FLIGHT • ON TIME", false, 0, "Terminal 2E", "Gate M24", "01:20", "06:45"),
+            extra("LH761", "LH 761", "LUFTHANSA", "LH", "DEL", "FRA", "B747-8", 39000, 526, 0.61f, 515, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate Z62", "03:00", "07:45"),
+            extra("JL740", "JL 740", "JAPAN AIRLINES", "JL", "DEL", "NRT", "B787-8", 37000, 505, 0.48f, 470, "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate 84", "19:45", "06:55"),
+            extra("QF068", "QF 068", "QANTAS", "QF", "BLR", "SYD", "A330-200", 40000, 519, 0.23f, 675, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate 52", "18:10", "10:35"),
+            extra("TK721", "TK 721", "TURKISH AIR", "TK", "BOM", "IST", "B777-300ER", 38000, 504, 0.44f, 415, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate A12", "06:55", "11:20"),
+            extra("EY205", "EY 205", "ETIHAD", "EY", "BOM", "AUH", "A350-1000", 37000, 498, 0.72f, 200, "IN FLIGHT • ON TIME", false, 0, "Terminal A", "Gate C17", "05:10", "07:05"),
+            extra("6E1403", "6E 1403", "INDIGO", "6E", "MAA", "DXB", "A321neo", 35000, 466, 0.36f, 255, "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate D04", "19:00", "21:45"),
+        )
+
+        val pickedExtras = extrasPool.drop((batchIndex * 4) % extrasPool.size).take(6) +
+            extrasPool.take((batchIndex * 4) % extrasPool.size).take((6 - (extrasPool.size - (batchIndex * 4) % extrasPool.size)).coerceAtLeast(0))
+
+        // Slightly shift progress so positions visibly update as fresh telemetry
+        val phaseShift = ((batchIndex % 5) + 1) * 0.04f
+        val shiftedBase = base.take(12).mapIndexed { i, f ->
+            val np = ((f.progress + phaseShift + (i % 3) * 0.01f) % 0.84f).coerceIn(0.10f, 0.90f)
+            val pos = FlightMath.interpolate(f.origin.latitude, f.origin.longitude, f.destination.latitude, f.destination.longitude, np)
+            f.copy(
+                progress = np,
+                headingDeg = FlightMath.bearingDeg(pos.first, pos.second, f.destination.latitude, f.destination.longitude),
+                etaText = FlightMath.formatDurationFromProgress(f.totalMinutes, np),
+                remainingSeconds = ((f.totalMinutes * 60) * (1f - np)).roundToInt().coerceAtLeast(180),
+            )
+        }
+        return (pickedExtras + shiftedBase).distinctBy { it.id }
     }
 
     fun buildDepartureAvailability(nearestAirport: Airport): List<DepartureAvailability> {

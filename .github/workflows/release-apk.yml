@@ -36,10 +36,10 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
             VER_NAME="${TAG#v}"
           else
-            # Start cleanly at 1.0.7 or advance past highest existing v1.0.x tag
+            # Start cleanly at 1.0.9 or advance past highest existing v1.0.x tag
             LATEST_PATCH=$(git tag -l 'v1.0.*' | sed 's/^v1\.0\.//' | grep -E '^[0-9]+$' | sort -n | tail -n 1)
-            if [ -z "${LATEST_PATCH}" ] || [ "${LATEST_PATCH}" -lt 6 ]; then
-              NEXT_PATCH=7
+            if [ -z "${LATEST_PATCH}" ] || [ "${LATEST_PATCH}" -lt 8 ]; then
+              NEXT_PATCH=9
             else
               NEXT_PATCH=$((LATEST_PATCH + 1))
             fi

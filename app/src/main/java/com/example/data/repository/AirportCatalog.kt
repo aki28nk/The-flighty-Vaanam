@@ -142,25 +142,46 @@ object AirportCatalog {
         a("SCL", "Arturo Merino Benitez", "Santiago", "Chile", "CL", -33.3930, -70.7858),
         a("BOG", "El Dorado Intl", "Bogota", "Colombia", "CO", 4.7016, -74.1469),
         a("LIM", "Jorge Chavez Intl", "Lima", "Peru", "PE", -12.0219, -77.1143),
+        // Additional commercial gateways for multi-modal destinations
+        a("NCE", "Nice Cote d'Azur Intl", "Nice", "France", "FR", 43.6584, 7.2159, listOf("monaco gateway", "riviera")),
+        a("BLQ", "Bologna Guglielmo Marconi", "Bologna", "Italy", "IT", 44.5354, 11.2887, listOf("san marino gateway")),
+        a("PPT", "Faa'a International", "Tahiti", "French Polynesia", "PF", -17.5537, -149.6069, listOf("papeete", "pitcairn gateway")),
+        a("PER", "Perth Airport", "Perth", "Australia", "AU", -31.9403, 115.9670, listOf("western australia", "heard gateway")),
         // Polar & Sub-Antarctic Gateways
         a("USH", "Malvinas Argentinas Intl", "Ushuaia", "Argentina", "AR", -54.8433, -68.2958, listOf("patagonia", "antarctica gateway")),
         a("PUQ", "Presidente Carlos Ibanez Intl", "Punta Arenas", "Chile", "CL", -53.0026, -70.8546, listOf("patagonia", "antarctica gateway")),
-        a("TNM", "Teniente Marsh (Expedition)", "Antarctica", "Antarctica", "AQ", -62.1908, -58.9867, listOf("antarctica", "south pole", "king george island", "expedition", "polar")),
+        // Non-Commercial / Airport-less Multi-Modal Destinations
+        a("TNM", "No Commercial Airport (Ship / Polar Charter)", "Antarctica", "Antarctica", "AQ", -62.1908, -58.9867, listOf("antarctica", "south pole", "king george island", "expedition", "polar")),
+        a("VAT", "No Airport (Via Rome FCO)", "Vatican City", "Vatican City", "VA", 41.9029, 12.4534, listOf("vatican", "holy see", "st peter", "rome")),
+        a("MON", "No Airport (Via Nice NCE)", "Monaco", "Monaco", "MC", 43.7384, 7.4246, listOf("monaco", "monte carlo", "riviera")),
+        a("SMR", "No Airport (Via Bologna BLQ)", "San Marino", "San Marino", "SM", 43.9424, 12.4578, listOf("san marino", "rimini")),
+        a("AND", "No Airport (Via Barcelona BCN)", "Andorra la Vella", "Andorra", "AD", 42.5063, 1.5218, listOf("andorra", "pyrenees")),
+        a("LIE", "No Airport (Via Zurich ZRH)", "Vaduz", "Liechtenstein", "LI", 47.1410, 9.5209, listOf("liechtenstein", "vaduz", "alps")),
+        a("SGX", "No Airport (Expedition Ship via USH)", "South Georgia", "South Georgia", "GS", -54.2810, -36.5092, listOf("south georgia", "grytviken", "antarctic")),
+        a("PCN", "No Airport (Supply Ship via PPT)", "Pitcairn Islands", "Pitcairn Islands", "PN", -25.0662, -130.1000, listOf("pitcairn", "adamstown", "south pacific")),
+        a("BVT", "No Airport (Research Ship via CPT)", "Bouvet Island", "Bouvet Island", "BV", -54.4208, 3.3464, listOf("bouvet", "sub-antarctic")),
+        a("HMD", "No Airport (Research Ship via PER)", "Heard Island", "Heard & McDonald", "HM", -53.1000, 73.5000, listOf("heard island", "mcdonald islands")),
     )
 
-    // Uninhabited/no-strip territories (never synthesize fake airports for these)
+    // Territories excluded from fake synthetic airport generation (multi-modal ones are curated above)
     private val nonCommercialIsoCodes = setOf(
-        "BV", // Bouvet Island
-        "HM", // Heard Island & McDonald Islands
-        "GS", // South Georgia & South Sandwich Islands
+        "AQ", // Antarctica (curated TNM)
+        "VA", // Vatican City (curated VAT)
+        "MC", // Monaco (curated MON)
+        "SM", // San Marino (curated SMR)
+        "AD", // Andorra (curated AND)
+        "LI", // Liechtenstein (curated LIE)
+        "GS", // South Georgia (curated SGX)
+        "PN", // Pitcairn Islands (curated PCN)
+        "BV", // Bouvet Island (curated BVT)
+        "HM", // Heard Island (curated HMD)
         "TF", // French Southern Territories
         "IO", // British Indian Ocean Territory
         "UM", // U.S. Minor Outlying Islands
-        "VA", // Vatican City
-        "PN", // Pitcairn Islands
     )
 
-    private val expeditionIataSet: Set<String> = setOf("TNM")
+    private val expeditionIataSet: Set<String> = setOf("TNM", "SGX", "BVT", "HMD")
+    private val multiModalIataSet: Set<String> = setOf("TNM", "VAT", "MON", "SMR", "AND", "LIE", "SGX", "PCN", "BVT", "HMD")
 
     private val curatedIataSet: Set<String> by lazy { curatedAirports.map { it.iata }.toSet() }
 
@@ -169,6 +190,12 @@ object AirportCatalog {
     fun isExpeditionDestination(airport: Airport): Boolean =
         airport.iata in expeditionIataSet || airport.countryCode.equals("AQ", ignoreCase = true)
 
+    fun isMultiModalDestination(airport: Airport): Boolean =
+        airport.iata in multiModalIataSet || airport.countryCode.uppercase(Locale.US) in nonCommercialIsoCodes
+
+    fun isMultiModalIata(iata: String): Boolean =
+        iata.uppercase(Locale.US) in multiModalIataSet
+
     fun isNonCommercialRegion(countryCode: String): Boolean =
         countryCode.uppercase(Locale.US) in nonCommercialIsoCodes
 
@@ -176,10 +203,10 @@ object AirportCatalog {
         val q = rawQuery.trim().lowercase(Locale.US)
         if (q.isEmpty()) return null
         return when {
-            "vatican" in q || q == "va" ->
-                "Vatican City has no commercial airport. Search Rome (FCO) instead."
-            "bouvet" in q || "heard" in q || "south georgia" in q || "pitcairn" in q ->
-                "No scheduled commercial flights operate to this remote territory."
+            "french southern" in q || "kerguelen" in q ->
+                "Multi-modal access only via special research vessel. Try Antarctica (TNM) or South Georgia (SGX)."
+            "minor outlying" in q || "diego garcia" in q ->
+                "Restricted island territory without public passenger flights."
             else -> null
         }
     }
