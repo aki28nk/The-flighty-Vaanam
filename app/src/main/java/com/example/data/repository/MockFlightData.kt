@@ -32,22 +32,6 @@ object MockFlightData {
         "25 JUL" to "Sat, 25 Jul",
     )
 
-    val departureDateChoices: List<Pair<String, String>> = listOf(
-        "28 JUN" to "Sun, 28 Jun",
-        "30 JUN" to "Tue, 30 Jun",
-        "02 JUL" to "Thu, 02 Jul",
-        "05 JUL" to "Sun, 05 Jul",
-        "08 JUL" to "Wed, 08 Jul",
-        "10 JUL" to "Fri, 10 Jul",
-    ) + forecastDates + listOf(
-        "28 JUL" to "Tue, 28 Jul",
-        "01 AUG" to "Sat, 01 Aug",
-        "05 AUG" to "Wed, 05 Aug",
-        "10 AUG" to "Mon, 10 Aug",
-        "15 AUG" to "Sat, 15 Aug",
-        "22 AUG" to "Sat, 22 Aug",
-    )
-
     fun build14DayForecast(
         origin: Airport,
         destination: Airport,
@@ -79,17 +63,16 @@ object MockFlightData {
             } else {
                 rawPrice
             }
-            FarePoint(
-                dayIndex = index,
-                dayLabel = shortDate,
-                fullDate = fullDate,
-                priceInr = finalPrice,
-            )
+            FarePoint(index, shortDate, fullDate, finalPrice)
         }
         val minPrice = rawPoints.minOf { it.priceInr }
         return rawPoints.map { it.copy(isCheapest = it.priceInr == minPrice) }
     }
 
+    /**
+     * Generates ALL 12 major airlines with realistic schedules, durationMinutes (for accurate sorting),
+     * aircraft, stops, and fares.
+     */
     fun buildOffers(
         origin: Airport,
         destination: Airport,
@@ -102,151 +85,71 @@ object MockFlightData {
         val dayDelta = ((selectedDayOffset - 6) * 450).coerceIn(-3500, 4200)
         val mult = cabinClass.multiplier
 
-        if (isDefault && cabinClass == CabinClass.ECONOMY) {
-            return listOf(
-                FlightOffer(
-                    id = "AI129",
-                    airlineName = "AIR INDIA",
-                    airlineCode = "AI",
-                    flightNumber = "AI 129",
-                    originIata = origin.iata,
-                    destinationIata = destination.iata,
-                    departTime = "05:45",
-                    arrivalTime = "11:30",
-                    durationText = "10h 15m",
-                    stopsText = "Direct",
-                    isDirect = true,
-                    priceInr = (48200 + if (selectedDayOffset == 6) -5700 else dayDelta).coerceAtLeast(42500),
-                    aircraft = "B787-8",
-                    badgeText = "BEST VALUE",
-                    seatsLeft = 4,
-                ),
-                FlightOffer(
-                    id = "EK543",
-                    airlineName = "EMIRATES",
-                    airlineCode = "EK",
-                    flightNumber = "EK 543",
-                    originIata = origin.iata,
-                    destinationIata = destination.iata,
-                    departTime = "03:50",
-                    arrivalTime = "14:25",
-                    durationText = "15h 05m",
-                    stopsText = "1 Stop • DXB",
-                    isDirect = false,
-                    priceInr = (51400 + dayDelta).coerceAtLeast(44900),
-                    aircraft = "B777-300ER",
-                    badgeText = "POPULAR",
-                    seatsLeft = 7,
-                ),
-                FlightOffer(
-                    id = "BA036",
-                    airlineName = "BRITISH AIRWAYS",
-                    airlineCode = "BA",
-                    flightNumber = "BA 036",
-                    originIata = origin.iata,
-                    destinationIata = destination.iata,
-                    departTime = "05:25",
-                    arrivalTime = "11:15",
-                    durationText = "10h 20m",
-                    stopsText = "Direct",
-                    isDirect = true,
-                    priceInr = (56800 + dayDelta).coerceAtLeast(49200),
-                    aircraft = "B787-9",
-                    seatsLeft = 3,
-                ),
-                FlightOffer(
-                    id = "QR529",
-                    airlineName = "QATAR AIRWAYS",
-                    airlineCode = "QR",
-                    flightNumber = "QR 529",
-                    originIata = origin.iata,
-                    destinationIata = destination.iata,
-                    departTime = "04:10",
-                    arrivalTime = "13:50",
-                    durationText = "14h 10m",
-                    stopsText = "1 Stop • DOH",
-                    isDirect = false,
-                    priceInr = (49600 + dayDelta).coerceAtLeast(43800),
-                    aircraft = "A350-900",
-                    seatsLeft = 5,
-                ),
-                FlightOffer(
-                    id = "EY271",
-                    airlineName = "ETIHAD",
-                    airlineCode = "EY",
-                    flightNumber = "EY 271",
-                    originIata = origin.iata,
-                    destinationIata = destination.iata,
-                    departTime = "21:40",
-                    arrivalTime = "07:05",
-                    nextDayOffset = 1,
-                    durationText = "13h 55m",
-                    stopsText = "1 Stop • AUH",
-                    isDirect = false,
-                    priceInr = (46900 + dayDelta).coerceAtLeast(41900),
-                    aircraft = "B787-10",
-                    seatsLeft = 9,
-                ),
-                FlightOffer(
-                    id = "LH759",
-                    airlineName = "LUFTHANSA",
-                    airlineCode = "LH",
-                    flightNumber = "LH 759",
-                    originIata = origin.iata,
-                    destinationIata = destination.iata,
-                    departTime = "02:15",
-                    arrivalTime = "11:45",
-                    durationText = "14h 00m",
-                    stopsText = "1 Stop • FRA",
-                    isDirect = false,
-                    priceInr = (53700 + dayDelta).coerceAtLeast(46800),
-                    aircraft = "A340-300",
-                    seatsLeft = 6,
-                ),
-            )
-        }
+        val baseFare = if (isDefault) (48200.0 * mult) else (((km * 5.65) + 7400).coerceIn(7800.0, 128000.0) * mult)
 
-        val templates = listOf(
-            Triple("AIR INDIA", "AI", "129") to true,
-            Triple("EMIRATES", "EK", "543") to false,
-            Triple("BRITISH AIRWAYS", "BA", "036") to true,
-            Triple("QATAR AIRWAYS", "QR", "529") to false,
-            Triple("SINGAPORE AIRLINES", "SQ", "527") to false,
+        data class CarrierSpec(
+            val name: String,
+            val code: String,
+            val num: String,
+            val direct: Boolean,
+            val hub: String,
+            val priceFactor: Double,
+            val extraHrs: Double,
+            val dep: String,
+            val arr: String,
+            val nextDay: Int,
+            val aircraft: String,
+            val badge: String? = null,
+            val seats: Int = 6,
         )
-        val baseFare = (((km * 5.65) + 7400).coerceIn(7800.0, 128000.0) * mult).roundToInt()
 
-        return templates.mapIndexed { idx, (carrier, isDirect) ->
-            val extraHours = if (isDirect) 0.0 else (2.4 + idx * 0.45)
-            val totalMins = ((baseHours + extraHours) * 60).roundToInt()
+        val carriers = listOf(
+            CarrierSpec("AIR INDIA", "AI", "129", true, "", 1.00, 0.0, "05:45", "11:30", 0, "B787-8", "BEST VALUE", 4),
+            CarrierSpec("INDIGO", "6E", "1051", false, "DXB", 0.91, 3.1, "06:20", "16:10", 0, "A321neo", "BUDGET", 9),
+            CarrierSpec("ETIHAD", "EY", "271", false, "AUH", 0.97, 3.4, "21:40", "07:05", 1, "B787-10", null, 7),
+            CarrierSpec("QATAR AIRWAYS", "QR", "529", false, "DOH", 1.03, 3.8, "04:10", "13:50", 0, "A350-900", "TOP RATED", 5),
+            CarrierSpec("EMIRATES", "EK", "543", false, "DXB", 1.07, 4.7, "03:50", "14:25", 0, "B777-300ER", "POPULAR", 7),
+            CarrierSpec("TURKISH AIRLINES", "TK", "717", false, "IST", 1.01, 4.2, "07:05", "17:20", 0, "A350-900", null, 6),
+            CarrierSpec("LUFTHANSA", "LH", "759", false, "FRA", 1.11, 3.7, "02:15", "11:45", 0, "A340-300", null, 4),
+            CarrierSpec("BRITISH AIRWAYS", "BA", "036", true, "", 1.18, 0.1, "05:25", "11:15", 0, "B787-9", "DIRECT", 3),
+            CarrierSpec("VIRGIN ATLANTIC", "VS", "301", true, "", 1.15, 0.25, "13:25", "19:20", 0, "A350-1000", "DIRECT", 5),
+            CarrierSpec("SINGAPORE AIRLINES", "SQ", "527", false, "SIN", 1.22, 6.2, "23:15", "16:30", 1, "A350-900", null, 8),
+            CarrierSpec("KLM", "KL", "872", false, "AMS", 1.09, 4.1, "01:45", "12:05", 0, "B787-9", null, 6),
+            CarrierSpec("AIR FRANCE", "AF", "191", false, "CDG", 1.13, 4.4, "02:55", "13:35", 0, "B777-200", null, 5),
+            CarrierSpec("SWISS", "LX", "155", false, "ZRH", 1.16, 4.0, "03:20", "13:15", 0, "A330-300", null, 3),
+            CarrierSpec("CATHAY PACIFIC", "CX", "632", false, "HKG", 1.25, 7.0, "19:50", "14:40", 1, "A350-1000", null, 9),
+        )
+
+        return carriers.map { c ->
+            val totalMins = ((baseHours + c.extraHrs) * 60.0).roundToInt().coerceAtLeast(80)
             val h = totalMins / 60
             val m = (totalMins % 60 / 5) * 5
-            val factor = listOf(1.0, 1.09, 1.18, 1.03, 1.14)[idx]
-            val price = (((baseFare * factor) + dayDelta * mult) / 100.0).roundToInt() * 100
-            val stopHub = when (carrier.second) {
-                "EK" -> "DXB"
-                "QR" -> "DOH"
-                "SQ" -> "SIN"
-                else -> "DXB"
+            val rawFare = (((baseFare * c.priceFactor) + dayDelta * mult) / 100.0).roundToInt() * 100
+            val finalFare = if (isDefault && c.code == "AI" && selectedDayOffset == 6 && cabinClass == CabinClass.ECONOMY) {
+                42500
+            } else {
+                rawFare.coerceAtLeast(5400)
             }
             FlightOffer(
-                id = "${carrier.second}${carrier.third}_${origin.iata}_${destination.iata}",
-                airlineName = carrier.first,
-                airlineCode = carrier.second,
-                flightNumber = "${carrier.second} ${carrier.third}",
+                id = "${c.code}${c.num}_${origin.iata}_${destination.iata}",
+                airlineName = c.name,
+                airlineCode = c.code,
+                flightNumber = "${c.code} ${c.num}",
                 originIata = origin.iata,
                 destinationIata = destination.iata,
-                departTime = listOf("05:45", "03:50", "08:20", "14:10", "22:05")[idx],
-                arrivalTime = listOf("11:30", "14:25", "16:40", "23:15", "06:30")[idx],
-                nextDayOffset = if (idx == 4) 1 else 0,
+                departTime = c.dep,
+                arrivalTime = c.arr,
+                nextDayOffset = c.nextDay,
                 durationText = "${h}h ${m.toString().padStart(2, '0')}m",
-                stopsText = if (isDirect) "Direct" else "1 Stop • $stopHub",
-                isDirect = isDirect,
-                priceInr = price.coerceAtLeast(6200),
-                aircraft = listOf("B787-8", "B777-300ER", "A350-900", "B787-9", "A350-1000")[idx],
-                badgeText = if (idx == 0) "BEST VALUE" else null,
-                seatsLeft = (3 + idx * 2).coerceAtMost(9),
+                durationMinutes = totalMins,
+                stopsText = if (c.direct) "Direct" else "1 Stop • ${c.hub}",
+                isDirect = c.direct,
+                priceInr = finalFare,
+                aircraft = c.aircraft,
+                badgeText = c.badge,
+                seatsLeft = c.seats,
             )
-        }.sortedBy { it.priceInr }
+        }
     }
 
     fun initialLiveFlights(): List<LiveFlight> {
@@ -262,8 +165,7 @@ object MockFlightData {
             alt: Int,
             spd: Int,
             progress: Float,
-            eta: String,
-            countdown: String,
+            totalMins: Int,
             status: String,
             delayed: Boolean,
             delayMins: Int,
@@ -277,6 +179,7 @@ object MockFlightData {
             val dest = by.getValue(to)
             val pos = FlightMath.interpolate(orig.latitude, orig.longitude, dest.latitude, dest.longitude, progress)
             val bearing = FlightMath.bearingDeg(pos.first, pos.second, dest.latitude, dest.longitude)
+            val remSec = ((totalMins * 60) * (1f - progress)).roundToInt().coerceAtLeast(180)
             return LiveFlight(
                 id = id,
                 flightNumber = flightNo,
@@ -289,8 +192,9 @@ object MockFlightData {
                 speedKts = spd,
                 headingDeg = bearing,
                 progress = progress,
-                etaText = eta,
-                remainingCountdown = countdown,
+                totalMinutes = totalMins,
+                etaText = FlightMath.formatDurationFromProgress(totalMins, progress),
+                remainingSeconds = remSec,
                 statusText = status,
                 isDelayed = delayed,
                 delayMinutes = delayMins,
@@ -303,23 +207,30 @@ object MockFlightData {
         }
 
         return listOf(
-            create("AI129", "AI 129", "AIR INDIA", "AI", "MAA", "LHR", "B787-8", 36000, 495, 0.44f, "05h 42m", "3H 12M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 4", "Gate 14", "05:45", "11:30", "Belt 7"),
-            create("EK543", "EK 543", "EMIRATES", "EK", "MAA", "DXB", "B777-300ER", 38000, 512, 0.62f, "01h 38m", "1H 38M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate B21", "03:50", "06:35", "Belt 3"),
-            create("BA036", "BA 036", "BRITISH AIRWAYS", "BA", "LHR", "MAA", "B787-9", 37000, 504, 0.31f, "06h 54m", "6H 54M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate 08", "13:15", "04:10", "Belt 2"),
-            create("QR529", "QR 529", "QATAR AIRWAYS", "QR", "BOM", "DOH", "A350-900", 39000, 518, 0.56f, "01h 24m", "1H 24M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate C12", "04:10", "05:45", "Belt 5"),
-            create("EK565", "EK 565", "EMIRATES", "EK", "BLR", "DXB", "A380-800", 40000, 526, 0.28f, "02h 55m", "2H 55M REMAINING", "DELAYED 20M", true, 20, "Terminal 3", "Gate A09", "10:25", "12:55", "Belt 6"),
-            create("LH759", "LH 759", "LUFTHANSA", "LH", "DEL", "FRA", "A350-900", 38000, 501, 0.68f, "02h 40m", "2H 40M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate Z54", "02:15", "07:10", "Belt 9"),
-            create("SQ527", "SQ 527", "SINGAPORE AIR", "SQ", "MAA", "SIN", "A350-900", 35000, 488, 0.16f, "03h 18m", "3H 18M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate B4", "23:15", "06:00", "Belt 34"),
-            create("TK717", "TK 717", "TURKISH AIR", "TK", "IST", "BOM", "B787-9", 37000, 498, 0.53f, "03h 11m", "3H 11M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate 42", "20:00", "04:30", "Belt 1"),
-            create("VS003", "VS 003", "VIRGIN ATLANTIC", "VS", "LHR", "JFK", "A350-1000", 39000, 520, 0.42f, "04h 12m", "4H 12M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate 22", "09:30", "12:25", "Belt 6"),
-            create("QF002", "QF 002", "QANTAS", "QF", "SIN", "SYD", "A380-800", 41000, 535, 0.51f, "03h 48m", "3H 48M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate 55", "19:35", "06:10", "Belt 8"),
-            create("JL005", "JL 005", "JAPAN AIRLINES", "JL", "HND", "JFK", "A350-1000", 40000, 532, 0.37f, "07h 45m", "7H 45M REMAINING", "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate 11", "11:05", "10:40", "Belt 4"),
+            create("AI129", "AI 129", "AIR INDIA", "AI", "MAA", "LHR", "B787-8", 36000, 495, 0.44f, 615, "IN FLIGHT • ON TIME", false, 0, "Terminal 4", "Gate 14", "05:45", "11:30", "Belt 7"),
+            create("EK543", "EK 543", "EMIRATES", "EK", "MAA", "DXB", "B777-300ER", 38000, 512, 0.62f, 240, "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate B21", "03:50", "06:35", "Belt 3"),
+            create("BA036", "BA 036", "BRITISH AIRWAYS", "BA", "LHR", "MAA", "B787-9", 37000, 504, 0.31f, 620, "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate 08", "13:15", "04:10", "Belt 2"),
+            create("QR529", "QR 529", "QATAR AIRWAYS", "QR", "BOM", "DOH", "A350-900", 39000, 518, 0.56f, 210, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate C12", "04:10", "05:45", "Belt 5"),
+            create("EK565", "EK 565", "EMIRATES", "EK", "BLR", "DXB", "A380-800", 40000, 526, 0.28f, 235, "DELAYED 20M", true, 20, "Terminal 3", "Gate A09", "10:25", "12:55", "Belt 6"),
+            create("LH759", "LH 759", "LUFTHANSA", "LH", "DEL", "FRA", "A350-900", 38000, 501, 0.68f, 510, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate Z54", "02:15", "07:10", "Belt 9"),
+            create("SQ527", "SQ 527", "SINGAPORE AIR", "SQ", "MAA", "SIN", "A350-900", 35000, 488, 0.22f, 255, "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate B4", "23:15", "06:00", "Belt 34"),
+            create("TK717", "TK 717", "TURKISH AIR", "TK", "IST", "BOM", "B787-9", 37000, 498, 0.53f, 420, "IN FLIGHT • ON TIME", false, 0, "Terminal 2", "Gate 42", "20:00", "04:30", "Belt 1"),
+            create("VS003", "VS 003", "VIRGIN ATLANTIC", "VS", "LHR", "JFK", "A350-1000", 39000, 520, 0.42f, 475, "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate 22", "09:30", "12:25", "Belt 6"),
+            create("QF002", "QF 002", "QANTAS", "QF", "SIN", "SYD", "A380-800", 41000, 535, 0.51f, 470, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate 55", "19:35", "06:10", "Belt 8"),
+            create("JL005", "JL 005", "JAPAN AIRLINES", "JL", "HND", "JFK", "A350-1000", 40000, 532, 0.37f, 760, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate 11", "11:05", "10:40", "Belt 4"),
+            create("AF191", "AF 191", "AIR FRANCE", "AF", "BLR", "CDG", "B777-200", 38000, 508, 0.59f, 595, "IN FLIGHT • ON TIME", false, 0, "Terminal 2E", "Gate K42", "02:55", "09:10", "Belt 21"),
+            create("KL872", "KL 872", "KLM", "KL", "DEL", "AMS", "B787-9", 36000, 492, 0.47f, 525, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate E18", "01:45", "07:00", "Belt 12"),
+            create("EY271", "EY 271", "ETIHAD", "EY", "HYD", "AUH", "B787-10", 39000, 514, 0.35f, 225, "IN FLIGHT • ON TIME", false, 0, "Terminal A", "Gate C8", "21:40", "00:25", "Belt 3"),
+            create("CX632", "CX 632", "CATHAY PACIFIC", "CX", "MAA", "HKG", "A350-1000", 37000, 506, 0.29f, 330, "IN FLIGHT • ON TIME", false, 0, "Terminal 1", "Gate 61", "19:50", "04:15", "Belt 9"),
+            create("6E1051", "6E 1051", "INDIGO", "6E", "MAA", "KUL", "A321neo", 35000, 468, 0.48f, 220, "IN FLIGHT • ON TIME", false, 0, "KLIA T1", "Gate G4", "08:15", "14:40", "Belt 2"),
+            create("LX155", "LX 155", "SWISS", "LX", "BOM", "ZRH", "A330-300", 37000, 499, 0.64f, 540, "IN FLIGHT • ON TIME", false, 0, "Terminal E", "Gate E33", "03:20", "08:40", "Belt 16"),
+            create("AA100", "AA 100", "AMERICAN AIR", "AA", "JFK", "LHR", "B777-300ER", 39000, 524, 0.61f, 435, "IN FLIGHT • ON TIME", false, 0, "Terminal 3", "Gate 19", "18:20", "06:35", "Belt 8"),
         )
     }
 
     fun buildDepartureAvailability(nearestAirport: Airport): List<DepartureAvailability> {
         val destinations = AirportCatalog.allAirports
-            .filter { it.iata != nearestAirport.iata && it.country != nearestAirport.country }
+            .filter { it.iata != nearestAirport.iata && it.countryCode != nearestAirport.countryCode && it.iata.length == 3 }
             .take(4)
             .ifEmpty { AirportCatalog.allAirports.filter { it.iata != nearestAirport.iata }.take(4) }
 
@@ -356,7 +267,7 @@ object MockFlightData {
             routeTitle = "MAA → LHR",
             headline = "Price dropped to ₹48,200 (-12%)",
             detail = "Air India AI 129 nonstop hit its lowest fare in 30 days. Cheapest date is 18 JUL at ₹42,500.",
-            timeAgo = "4m ago",
+            timeAgo = "LIVE • 2m ago",
             badgeValue = "-12%",
             originIata = "MAA",
             destinationIata = "LHR",
@@ -369,7 +280,7 @@ object MockFlightData {
             routeTitle = "BLR → DXB",
             headline = "Delayed 20m • Flight EK 565",
             detail = "Late inbound aircraft turnaround at Kempegowda Intl. Revised departure 10:45 IST, Gate A09.",
-            timeAgo = "18m ago",
+            timeAgo = "LIVE • 9m ago",
             badgeValue = "+20M",
             originIata = "BLR",
             destinationIata = "DXB",
@@ -382,7 +293,7 @@ object MockFlightData {
             routeTitle = "MAA → LHR",
             headline = "Gate assigned • Terminal 4, Gate 14",
             detail = "Arrival stand confirmed at London Heathrow Terminal 4. Baggage reclaim scheduled at Belt 7.",
-            timeAgo = "42m ago",
+            timeAgo = "24m ago",
             badgeValue = "G14",
             originIata = "MAA",
             destinationIata = "LHR",
@@ -395,7 +306,7 @@ object MockFlightData {
             routeTitle = "MAA → SIN",
             headline = "Lowest fare window opening • ₹18,400",
             detail = "Singapore Airlines round-trip dipped ₹2,100 below monthly average for late July departures.",
-            timeAgo = "2h ago",
+            timeAgo = "1h ago",
             badgeValue = "LOW",
             originIata = "MAA",
             destinationIata = "SIN",

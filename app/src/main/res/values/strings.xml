@@ -37,4 +37,11 @@
     <string name="cd_recenter_map">Recenter map on selected flight</string>
     <string name="cd_clear_search">Clear search</string>
     <string name="cd_close">Close</string>
+    <string name="section_travel_plans">TRAVEL PLAN ALERTS</string>
+    <string name="section_widgets">HOME SCREEN WIDGETS</string>
+    <string name="widget_live_name">VaanamGo Live Flight</string>
+    <string name="widget_live_desc">Track your active flight countdown, progress, and gate live.</string>
+    <string name="widget_live_status_cd">Live flight indicator</string>
+    <string name="widget_price_name">VaanamGo Price Watch</string>
+    <string name="widget_price_desc">Monitor lowest fare drops and shorter-hour flights at a glance.</string>
 </resources>

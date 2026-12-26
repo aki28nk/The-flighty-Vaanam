@@ -88,6 +88,6 @@ class DefaultFareForecastService : FareForecastService {
 }
 
 class LocalAirportGeocodingService : AirportGeocodingService {
-    override fun resolveNearestAirport(query: String): Airport? = AirportCatalog.resolve(query)
+    override fun resolveNearestAirport(query: String): Airport? = AirportCatalog.search(query, 1).firstOrNull()
     override fun searchAirports(query: String, limit: Int): List<Airport> = AirportCatalog.search(query, limit)
 }

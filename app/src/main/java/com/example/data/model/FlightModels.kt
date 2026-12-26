@@ -20,10 +20,19 @@ enum class CabinClass(val label: String, val multiplier: Double) {
     FIRST("First", 4.6),
 }
 
+enum class FlightSortOption(val label: String) {
+    CHEAPEST("Cheapest"),
+    FASTEST("Fastest"),
+    EARLIEST("Earliest"),
+    LATEST("Latest"),
+    AIRLINE("Airline A–Z"),
+}
+
 enum class MapLayerMode(val label: String) {
-    STANDARD("Standard"),
-    RADAR("Radar Grid"),
-    AIRWAYS("Airways"),
+    DARK("Dark"),
+    SATELLITE("Satellite"),
+    TERRAIN("Terrain"),
+    RADAR("Radar"),
 }
 
 @Immutable
@@ -60,11 +69,12 @@ data class SearchQuery(
     val tripType: TripType = TripType.ROUND_TRIP,
     val origin: Airport,
     val destination: Airport,
-    // Cleared by default for manual date selection
     val departDateLabel: String? = null,
     val departFullLabel: String? = null,
+    val departEpochDay: Long? = null,
     val returnDateLabel: String? = null,
     val returnFullLabel: String? = null,
+    val returnEpochDay: Long? = null,
     val passengers: Int = 1,
     val cabinClass: CabinClass = CabinClass.ECONOMY,
 )
@@ -90,6 +100,7 @@ data class FlightOffer(
     val arrivalTime: String,
     val nextDayOffset: Int = 0,
     val durationText: String,
+    val durationMinutes: Int = 600,
     val stopsText: String,
     val isDirect: Boolean,
     val priceInr: Int,
@@ -111,8 +122,9 @@ data class LiveFlight(
     val speedKts: Int,
     val headingDeg: Float,
     val progress: Float,
+    val totalMinutes: Int = 360,
     val etaText: String,
-    val remainingCountdown: String,
+    val remainingSeconds: Int = 11520,
     val statusText: String,
     val isDelayed: Boolean = false,
     val delayMinutes: Int = 0,
@@ -121,7 +133,16 @@ data class LiveFlight(
     val departTime: String,
     val arrivalTime: String,
     val baggageBelt: String = "Belt 4",
-)
+) {
+    val remainingCountdown: String
+        get() {
+            val s = remainingSeconds.coerceAtLeast(0)
+            val h = s / 3600
+            val m = (s % 3600) / 60
+            val sec = s % 60
+            return "${h}H ${m.toString().padStart(2, '0')}M ${sec.toString().padStart(2, '0')}S"
+        }
+}
 
 @Immutable
 data class NearbyFlightInfo(
@@ -147,7 +168,27 @@ enum class AlertKind {
     DELAY,
     GATE_CHANGE,
     LOWEST_FARE,
+    SHORTER_FLIGHT,
+    APP_UPDATE,
 }
+
+@Immutable
+data class TravelPlanAlert(
+    val id: String,
+    val originIata: String,
+    val originCity: String,
+    val destinationIata: String,
+    val destinationCity: String,
+    val travelDateLabel: String? = null,
+    val notifyOnPriceDrop: Boolean = true,
+    val targetPriceInr: Int = 44000,
+    val lastSeenPriceInr: Int = 48200,
+    val notifyOnShorterDuration: Boolean = true,
+    val maxDurationMinutes: Int = 600,
+    val lastSeenBestMinutes: Int = 615,
+    val isEnabled: Boolean = true,
+    val lastTriggeredNote: String? = null,
+)
 
 @Immutable
 data class FlightAlert(
@@ -180,9 +221,12 @@ data class WatchedRoute(
 @Immutable
 data class AlertPreferences(
     val pushPriceDrops: Boolean = true,
+    val shorterDurationAlerts: Boolean = true,
     val delayWarnings: Boolean = true,
     val liveActivityTracking: Boolean = true,
     val autoRefreshRadar: Boolean = true,
+    val systemNotificationsEnabled: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
     val currencyCode: String = "INR",
 )
 
@@ -214,7 +258,7 @@ data class LocationState(
     val longitude: Double = 80.2707,
     val nearestAirport: Airport? = null,
     val distanceToAirportKm: Double? = null,
-    val sourceLabel: String = "Tap Enable Location for live local radar",
+    val sourceLabel: String = "Tap Enable GPS for live local radar",
 )
 
 @Immutable

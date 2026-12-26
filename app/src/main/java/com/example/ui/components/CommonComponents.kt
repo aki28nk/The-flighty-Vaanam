@@ -183,6 +183,7 @@ fun FloatingGlassNavBar(
                         .border(0.75.dp, Color(0x30FFFFFF), RoundedCornerShape(28.dp))
                 )
 
+                val haptics = com.example.util.rememberVaanamHaptics()
                 Row(modifier = Modifier.fillMaxSize()) {
                     tabs.forEach { tab ->
                         val isSelected = tab == activeTab
@@ -204,7 +205,10 @@ fun FloatingGlassNavBar(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(color = CrispWhite.copy(alpha = 0.16f)),
-                                    onClick = { onSelectTab(tab) },
+                                    onClick = {
+                                        haptics.tick()
+                                        onSelectTab(tab)
+                                    },
                                 )
                                 .testTag("nav_tab_${tab.name.lowercase()}"),
                             contentAlignment = Alignment.Center,

@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_vaanamgo_icon"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Ultra-minimalist bold geometric ascending jet silhouette inside safe zone (centered 28..80) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M75.5,32.5 C77.6,34.6 76.2,39.2 72.4,43.0 L62.0,53.4 L67.8,76.8 L63.2,80.4 L54.2,61.2 L44.8,70.6 L46.2,78.6 L42.4,81.4 L37.8,73.2 L29.6,68.6 L32.4,64.8 L40.4,66.2 L49.8,56.8 L30.6,47.8 L34.2,43.2 L57.6,49.0 L68.0,38.6 C71.8,34.8 73.4,30.4 75.5,32.5 Z" />
+    <!-- Crisp minimalist runway dot accents -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M31,79 a2,2 0 1,0 0.001,0 z" />
+    <path
+        android:fillColor="#3DFFFFFF"
+        android:pathData="M24,84 a1.8,1.8 0 1,0 0.001,0 z" />
+</vector>

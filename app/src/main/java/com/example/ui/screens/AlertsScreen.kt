@@ -3,9 +3,16 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,17 +36,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,8 +61,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -65,6 +81,7 @@ import com.example.data.model.DepartureAvailability
 import com.example.data.model.FlightAlert
 import com.example.data.model.GitHubSyncState
 import com.example.data.model.NearbyFlightInfo
+import com.example.data.model.TravelPlanAlert
 import com.example.data.model.WatchedRoute
 import com.example.ui.components.AirlineLogoBadge
 import com.example.ui.components.InlineRouteConnector
@@ -74,6 +91,7 @@ import com.example.ui.components.SectionHeaderLabel
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TactileCard
 import com.example.ui.components.TactileSwitch
+import com.example.ui.components.formatMinutes
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.BorderStrong
@@ -90,6 +108,8 @@ import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.TextTertiary
 import com.example.ui.viewmodel.VaanamUiState
 import com.example.util.CurrencyFormat
+import com.example.util.rememberVaanamHaptics
+import com.example.widget.VaanamWidgetUpdater
 
 @Composable
 fun AlertsScreen(
@@ -98,17 +118,32 @@ fun AlertsScreen(
     onMarkAlertRead: (String) -> Unit,
     onDismissAlert: (String) -> Unit,
     onMarkAllRead: () -> Unit,
+    onRefreshAlerts: () -> Unit,
+    onAddTravelPlanAlert: () -> Unit,
+    onEditTravelPlanAlert: (TravelPlanAlert) -> Unit,
+    onToggleTravelPlanAlert: (String) -> Unit,
     onToggleWatchedRoute: (String) -> Unit,
     onOpenWatchedForecast: (WatchedRoute) -> Unit,
-    onOpenCurrencyPicker: () -> Unit,
+    onOpenCurrencyConverter: () -> Unit,
+    onNotificationPermissionResult: (Boolean) -> Unit,
     onLocationPermissionResult: (Boolean) -> Unit,
     onCheckGitHubSync: () -> Unit,
     onUpdatePreferences: ((AlertPreferences) -> AlertPreferences) -> Unit,
+    onStatusToast: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberVaanamHaptics()
     val activeFlight = state.selectedFlight ?: state.liveFlights.firstOrNull()
     val currency = state.activeCurrency
     val context = LocalContext.current
+
+    val pulseTransition = rememberInfiniteTransition(label = "live_dot_pulse")
+    val liveAlpha by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "live_alpha",
+    )
 
     val locationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -116,6 +151,12 @@ fun AlertsScreen(
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         onLocationPermissionResult(granted)
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onNotificationPermissionResult(granted)
     }
 
     LazyColumn(
@@ -126,37 +167,120 @@ fun AlertsScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 118.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header
+        // Header with live ticking timestamp & manual scan/refresh action
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .alpha(liveAlpha)
+                                .clip(CircleShape)
+                                .background(StatusPositive),
+                        )
+                        Text(
+                            text = stringResource(R.string.alerts_title),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                            color = CrispWhite,
+                        )
+                    }
                     Text(
-                        text = stringResource(R.string.alerts_title),
+                        text = "${state.lastLiveTickTime} • ${state.unreadAlertsCount} unread • ${state.travelPlanAlerts.count { it.isEnabled }} plans",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
-                        color = CrispWhite,
-                    )
-                    Text(
-                        text = "${state.unreadAlertsCount} unread • ${state.watchedRoutes.count { it.isWatching }} watching • ${currency.code}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        fontSize = 10.sp,
                         color = SilverSecondary,
                     )
                 }
-                if (state.unreadAlertsCount > 0) {
-                    IconButton(onClick = onMarkAllRead, modifier = Modifier.testTag("mark_all_read_button")) {
-                        Icon(Icons.Rounded.DoneAll, contentDescription = "Mark all alerts as read", tint = CrispWhite, modifier = Modifier.size(20.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            haptics.confirm()
+                            onRefreshAlerts()
+                        },
+                        modifier = Modifier.testTag("refresh_live_alerts_button"),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Scan live prices & flights", tint = CrispWhite, modifier = Modifier.size(20.dp))
+                    }
+                    if (state.unreadAlertsCount > 0) {
+                        IconButton(
+                            onClick = {
+                                haptics.tick()
+                                onMarkAllRead()
+                            },
+                            modifier = Modifier.testTag("mark_all_read_button"),
+                        ) {
+                            Icon(Icons.Rounded.DoneAll, contentDescription = "Mark all alerts as read", tint = CrispWhite, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
         }
 
-        // Active Live Activity Card
+        // Notification Permission Banner (Android 13+)
+        if (!state.hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            item {
+                TactileCard(
+                    backgroundColor = SurfaceElevated,
+                    borderColor = StatusWarning.copy(alpha = 0.55f),
+                    cornerRadius = 18.dp,
+                    onClick = {
+                        haptics.tap()
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    modifier = Modifier.testTag("enable_notifications_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StatusWarning.copy(alpha = 0.14f))
+                                    .border(1.dp, StatusWarning.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(18.dp))
+                            }
+                            Column {
+                                Text("Enable Live Notifications", style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp), color = CrispWhite)
+                                Text("Get instant alerts for price drops & faster flights", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = SilverSecondary)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = CrispWhite,
+                        ) {
+                            Text(
+                                text = "ALLOW",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmoledBlack,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Active Live Activity Card (real-time ticking countdown & telemetry)
         if (activeFlight != null) {
             item {
                 TactileCard(
@@ -164,9 +288,12 @@ fun AlertsScreen(
                     backgroundColor = SurfaceMatte,
                     borderColor = BorderStrong,
                     cornerRadius = 24.dp,
-                    onClick = { onTrackLiveFlight(activeFlight.flightNumber) },
+                    onClick = {
+                        haptics.tap()
+                        onTrackLiveFlight(activeFlight.flightNumber)
+                    },
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,6 +303,7 @@ fun AlertsScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
+                                        .alpha(liveAlpha)
                                         .clip(CircleShape)
                                         .background(if (activeFlight.isDelayed) StatusDelay else StatusPositive),
                                 )
@@ -199,6 +327,14 @@ fun AlertsScreen(
                             fontSize = 26.sp,
                             letterSpacing = 1.2.sp,
                             color = CrispWhite,
+                        )
+                        Text(
+                            text = "${activeFlight.aircraft} • ALT ${"%,d".format(activeFlight.altitudeFt)} FT • ${activeFlight.speedKts} KTS • HDG ${activeFlight.headingDeg.toInt()}°",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = SilverSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         InlineRouteConnector(activeFlight.origin.iata, activeFlight.destination.iata)
                         RouteProgressTrack(progress = activeFlight.progress)
@@ -239,6 +375,285 @@ fun AlertsScreen(
             }
         }
 
+        // Travel Plan Alerts (Cheaper Price & Shorter Flight Hours)
+        item {
+            Spacer(modifier = Modifier.height(2.dp))
+            SectionHeaderLabel(
+                text = stringResource(R.string.section_travel_plans),
+                trailing = {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = CrispWhite,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptics.tap()
+                                onAddTravelPlanAlert()
+                            }
+                            .testTag("add_travel_plan_alert_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = AmoledBlack, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = "NEW PLAN",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmoledBlack,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+
+        if (state.travelPlanAlerts.isEmpty()) {
+            item {
+                TactileCard(
+                    backgroundColor = SurfaceMatte,
+                    cornerRadius = 18.dp,
+                    onClick = onAddTravelPlanAlert,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("Create a Travel Plan Alert", style = MaterialTheme.typography.titleMedium, color = CrispWhite)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "Get notified when prices drop or shorter-hour flights appear.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SilverSecondary,
+                        )
+                    }
+                }
+            }
+        } else {
+            items(state.travelPlanAlerts, key = { it.id }) { plan ->
+                TravelPlanAlertCard(
+                    plan = plan,
+                    currency = currency,
+                    onEdit = {
+                        haptics.tap()
+                        onEditTravelPlanAlert(plan)
+                    },
+                    onToggle = {
+                        haptics.tap()
+                        onToggleTravelPlanAlert(plan.id)
+                    },
+                )
+            }
+        }
+
+        // Home Screen Widgets Section (Live Preview + 1-Tap Pin)
+        item {
+            Spacer(modifier = Modifier.height(2.dp))
+            SectionHeaderLabel(text = stringResource(R.string.section_widgets))
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Live Flight Tracker Widget Card
+                TactileCard(
+                    backgroundColor = SurfaceMatte,
+                    borderColor = BorderStrong,
+                    cornerRadius = 20.dp,
+                    modifier = Modifier.testTag("widget_preview_live"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SurfaceSubtle)
+                                    .border(1.dp, BorderStrong, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Widgets, contentDescription = null, tint = CrispWhite, modifier = Modifier.size(20.dp))
+                            }
+                            Column {
+                                Text("Live Flight Widget (4×2)", style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp), color = CrispWhite)
+                                Text(
+                                    text = activeFlight?.let { "${it.flightNumber} • ${it.origin.iata}→${it.destination.iata} • ${it.terminal} ${it.gate}" }
+                                        ?: "Real-time countdown & progress",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = SilverSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = CrispWhite,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    haptics.confirm()
+                                    val pinned = VaanamWidgetUpdater.requestPinLiveWidget(context)
+                                    onStatusToast(if (pinned) "Confirm widget on home screen" else "Add from launcher Widgets menu")
+                                }
+                                .testTag("pin_live_widget_button"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.PushPin, contentDescription = null, tint = AmoledBlack, modifier = Modifier.size(12.dp))
+                                Text("ADD", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmoledBlack)
+                            }
+                        }
+                    }
+                }
+
+                // Price Watch & Shorter Hours Widget Card
+                val leadPlan = state.travelPlanAlerts.firstOrNull { it.isEnabled } ?: state.travelPlanAlerts.firstOrNull()
+                TactileCard(
+                    backgroundColor = SurfaceMatte,
+                    borderColor = BorderStrong,
+                    cornerRadius = 20.dp,
+                    modifier = Modifier.testTag("widget_preview_price"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SurfaceSubtle)
+                                    .border(1.dp, BorderStrong, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.TrendingDown, contentDescription = null, tint = StatusPositive, modifier = Modifier.size(20.dp))
+                            }
+                            Column {
+                                Text("Price Watch Widget (4×2)", style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp), color = CrispWhite)
+                                Text(
+                                    text = leadPlan?.let { "${it.originIata}→${it.destinationIata} • ${CurrencyFormat.formatAmount(it.lastSeenPriceInr, currency)} • ${formatMinutes(it.lastSeenBestMinutes)}" }
+                                        ?: "Cheapest fare & fastest hours",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = SilverSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = CrispWhite,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    haptics.confirm()
+                                    val pinned = VaanamWidgetUpdater.requestPinPriceWidget(context)
+                                    onStatusToast(if (pinned) "Confirm widget on home screen" else "Add from launcher Widgets menu")
+                                }
+                                .testTag("pin_price_widget_button"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.PushPin, contentDescription = null, tint = AmoledBlack, modifier = Modifier.size(12.dp))
+                                Text("ADD", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmoledBlack)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Price Drop, Shorter Flight & Delay Alerts Feed
+        item {
+            Spacer(modifier = Modifier.height(2.dp))
+            SectionHeaderLabel(
+                text = stringResource(R.string.section_price_drops),
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(SurfaceElevated)
+                            .border(1.dp, BorderStrong, RoundedCornerShape(50))
+                            .clickable {
+                                haptics.confirm()
+                                onRefreshAlerts()
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = StatusPositive, modifier = Modifier.size(12.dp))
+                        Text("SCAN NOW", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                    }
+                },
+            )
+        }
+
+        if (state.alerts.isEmpty()) {
+            item {
+                TactileCard(backgroundColor = SurfaceMatte, cornerRadius = 18.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("All caught up", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Price drops, shorter flights, and delay alerts appear here.", style = MaterialTheme.typography.bodyMedium, color = SilverSecondary)
+                    }
+                }
+            }
+        } else {
+            items(state.alerts, key = { it.id }) { alert ->
+                AlertNotificationCard(
+                    alert = alert,
+                    onClick = {
+                        haptics.tap()
+                        onMarkAlertRead(alert.id)
+                        if (alert.kind == AlertKind.APP_UPDATE) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(state.gitHubSync.releaseUrl)))
+                            }
+                        } else if (alert.kind == AlertKind.DELAY || alert.kind == AlertKind.GATE_CHANGE) {
+                            alert.flightNumber?.let(onTrackLiveFlight)
+                        } else {
+                            state.watchedRoutes.firstOrNull {
+                                it.originIata == alert.originIata && it.destinationIata == alert.destinationIata
+                            }?.let(onOpenWatchedForecast)
+                        }
+                    },
+                    onDismiss = {
+                        haptics.tick()
+                        onDismissAlert(alert.id)
+                    },
+                )
+            }
+        }
+
         // Location-Based Nearby Live Flights Section
         item {
             Spacer(modifier = Modifier.height(2.dp))
@@ -253,6 +668,7 @@ fun AlertsScreen(
                             .background(if (state.locationState.hasPermission) SurfaceElevated else CrispWhite)
                             .border(1.dp, if (state.locationState.hasPermission) BorderStrong else CrispWhite, RoundedCornerShape(50))
                             .clickable {
+                                haptics.tap()
                                 locationLauncher.launch(
                                     arrayOf(
                                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -311,7 +727,10 @@ fun AlertsScreen(
                     state.nearbyFlights.forEachIndexed { idx, nearby ->
                         NearbyFlightRow(
                             info = nearby,
-                            onClick = { onTrackLiveFlight(nearby.flight.flightNumber) },
+                            onClick = {
+                                haptics.tap()
+                                onTrackLiveFlight(nearby.flight.flightNumber)
+                            },
                         )
                         if (idx < state.nearbyFlights.lastIndex) {
                             MonochromeDivider()
@@ -332,45 +751,10 @@ fun AlertsScreen(
                     originIata = nearest.iata,
                     item = dep,
                     currency = currency,
-                    onClick = { onTrackLiveFlight(dep.flightNumber) },
-                )
-            }
-        }
-
-        // Price Drop & Delay Alerts Section
-        item {
-            Spacer(modifier = Modifier.height(2.dp))
-            SectionHeaderLabel(text = stringResource(R.string.section_price_drops))
-        }
-
-        if (state.alerts.isEmpty()) {
-            item {
-                TactileCard(backgroundColor = SurfaceMatte, cornerRadius = 18.dp) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("All caught up", style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Price drops and delay notifications appear here.", style = MaterialTheme.typography.bodyMedium, color = SilverSecondary)
-                    }
-                }
-            }
-        } else {
-            items(state.alerts, key = { it.id }) { alert ->
-                AlertNotificationCard(
-                    alert = alert,
                     onClick = {
-                        onMarkAlertRead(alert.id)
-                        if (alert.kind == AlertKind.DELAY || alert.kind == AlertKind.GATE_CHANGE) {
-                            alert.flightNumber?.let(onTrackLiveFlight)
-                        } else {
-                            state.watchedRoutes.firstOrNull {
-                                it.originIata == alert.originIata && it.destinationIata == alert.destinationIata
-                            }?.let(onOpenWatchedForecast)
-                        }
+                        haptics.tap()
+                        onTrackLiveFlight(dep.flightNumber)
                     },
-                    onDismiss = { onDismissAlert(alert.id) },
                 )
             }
         }
@@ -385,8 +769,14 @@ fun AlertsScreen(
             WatchedRouteCard(
                 route = route,
                 currency = currency,
-                onToggleWatch = { onToggleWatchedRoute(route.id) },
-                onClick = { onOpenWatchedForecast(route) },
+                onToggleWatch = {
+                    haptics.tap()
+                    onToggleWatchedRoute(route.id)
+                },
+                onClick = {
+                    haptics.tap()
+                    onOpenWatchedForecast(route)
+                },
             )
         }
 
@@ -464,7 +854,10 @@ fun AlertsScreen(
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable(onClick = onCheckGitHubSync)
+                                .clickable {
+                                    haptics.tap()
+                                    onCheckGitHubSync()
+                                }
                                 .testTag("check_github_sync_button"),
                         ) {
                             Row(
@@ -489,6 +882,7 @@ fun AlertsScreen(
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
+                                    haptics.tap()
                                     runCatching {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sync.releaseUrl)))
                                     }
@@ -521,47 +915,91 @@ fun AlertsScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingToggleRow(
                         title = "Price Drop Alerts",
-                        subtitle = "Notify when tracked fares dip",
+                        subtitle = "Notify when fares drop below target",
                         checked = state.preferences.pushPriceDrops,
-                        onCheckedChange = { v -> onUpdatePreferences { it.copy(pushPriceDrops = v) } },
+                        onCheckedChange = { v ->
+                            haptics.tap()
+                            onUpdatePreferences { it.copy(pushPriceDrops = v) }
+                        },
+                    )
+                    MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingToggleRow(
+                        title = "Shorter Flight Hours",
+                        subtitle = "Notify when faster routes appear",
+                        checked = state.preferences.shorterDurationAlerts,
+                        onCheckedChange = { v ->
+                            haptics.tap()
+                            onUpdatePreferences { it.copy(shorterDurationAlerts = v) }
+                        },
+                    )
+                    MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingToggleRow(
+                        title = "System Notifications",
+                        subtitle = "Deliver live alerts to notification shade",
+                        checked = state.preferences.systemNotificationsEnabled,
+                        onCheckedChange = { v ->
+                            haptics.tap()
+                            if (v && !state.hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            onUpdatePreferences { it.copy(systemNotificationsEnabled = v) }
+                        },
                     )
                     MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     SettingToggleRow(
                         title = "Delay & Gate Warnings",
                         subtitle = "Schedule change & stand updates",
                         checked = state.preferences.delayWarnings,
-                        onCheckedChange = { v -> onUpdatePreferences { it.copy(delayWarnings = v) } },
-                    )
-                    MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    SettingToggleRow(
-                        title = "Live Activity Tracking",
-                        subtitle = "Pin en-route countdown at top",
-                        checked = state.preferences.liveActivityTracking,
-                        onCheckedChange = { v -> onUpdatePreferences { it.copy(liveActivityTracking = v) } },
+                        onCheckedChange = { v ->
+                            haptics.tap()
+                            onUpdatePreferences { it.copy(delayWarnings = v) }
+                        },
                     )
                     MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     SettingToggleRow(
                         title = "Auto-Refresh Radar",
-                        subtitle = "Stream live aircraft positions",
+                        subtitle = "Stream live aircraft movement",
                         checked = state.preferences.autoRefreshRadar,
-                        onCheckedChange = { v -> onUpdatePreferences { it.copy(autoRefreshRadar = v) } },
+                        onCheckedChange = { v ->
+                            haptics.tap()
+                            onUpdatePreferences { it.copy(autoRefreshRadar = v) }
+                        },
+                    )
+                    MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingToggleRow(
+                        title = "Auto App Update Alerts",
+                        subtitle = "Notify automatically on new GitHub Release",
+                        checked = state.preferences.autoCheckUpdates,
+                        onCheckedChange = { v ->
+                            haptics.tap()
+                            if (v && !state.hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            onUpdatePreferences { it.copy(autoCheckUpdates = v) }
+                        },
                     )
                     MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = onOpenCurrencyPicker)
+                            .clickable {
+                                haptics.tap()
+                                onOpenCurrencyConverter()
+                            }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text("Currency (${state.currencies.size} supported)", style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp), color = CrispWhite)
-                            Text(
-                                text = if (state.isLiveFxSynced) "Live FX auto-converted" else "Instant conversion active",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = SilverSecondary,
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.CurrencyExchange, contentDescription = null, tint = CrispWhite, modifier = Modifier.size(18.dp))
+                            Column {
+                                Text("Currency Converter (${state.currencies.size})", style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp), color = CrispWhite)
+                                Text(
+                                    text = if (state.isLiveFxSynced) "Live FX auto-converted" else "Instant conversion active",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = SilverSecondary,
+                                )
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             StatusPill(text = "${currency.symbol} ${currency.code}", filledWhite = true)
@@ -569,6 +1007,76 @@ fun AlertsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TravelPlanAlertCard(
+    plan: TravelPlanAlert,
+    currency: CurrencyOption,
+    onEdit: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    TactileCard(
+        modifier = Modifier.fillMaxWidth().testTag("travel_plan_card_${plan.id}"),
+        backgroundColor = if (plan.isEnabled) SurfaceElevated else SurfaceMatte,
+        borderColor = if (plan.isEnabled) BorderStrong else BorderHairline,
+        cornerRadius = 18.dp,
+        onClick = onEdit,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "${plan.originIata} → ${plan.destinationIata}",
+                            fontFamily = DotMatrixFontFamily,
+                            fontSize = 20.sp,
+                            color = CrispWhite,
+                        )
+                        plan.travelDateLabel?.let {
+                            StatusPill(text = it.uppercase(), accentColor = SilverSecondary)
+                        }
+                    }
+                    Text(
+                        text = "${plan.originCity} to ${plan.destinationCity}",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = SilverSecondary,
+                    )
+                }
+                TactileSwitch(checked = plan.isEnabled, onCheckedChange = { onToggle() })
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (plan.notifyOnPriceDrop) {
+                    StatusPill(
+                        text = "↓ < ${CurrencyFormat.formatAmount(plan.targetPriceInr, currency)}",
+                        accentColor = StatusPositive,
+                    )
+                }
+                if (plan.notifyOnShorterDuration) {
+                    StatusPill(
+                        text = "⏱ < ${formatMinutes(plan.maxDurationMinutes)}",
+                        accentColor = StatusWarning,
+                    )
+                }
+            }
+
+            plan.lastTriggeredNote?.let { note ->
+                Text(
+                    text = note,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -675,12 +1183,15 @@ private fun AlertNotificationCard(
     onDismiss: () -> Unit,
 ) {
     val accent = when (alert.kind) {
-        AlertKind.PRICE_DROP, AlertKind.LOWEST_FARE -> StatusPositive
+        AlertKind.PRICE_DROP, AlertKind.LOWEST_FARE, AlertKind.APP_UPDATE -> StatusPositive
+        AlertKind.SHORTER_FLIGHT -> StatusWarning
         AlertKind.DELAY -> StatusDelay
         AlertKind.GATE_CHANGE -> CrispWhite
     }
     val icon = when (alert.kind) {
         AlertKind.PRICE_DROP, AlertKind.LOWEST_FARE -> Icons.Rounded.TrendingDown
+        AlertKind.APP_UPDATE -> Icons.Rounded.SystemUpdate
+        AlertKind.SHORTER_FLIGHT -> Icons.Rounded.Schedule
         AlertKind.DELAY -> Icons.Rounded.Schedule
         AlertKind.GATE_CHANGE -> Icons.Rounded.Radar
     }

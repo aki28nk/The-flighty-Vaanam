@@ -110,7 +110,7 @@ fun CountryAirportPickerSheet(
     }
     val airportsInSelectedCountry = remember(selectedCountry, searchText) {
         val c = selectedCountry ?: return@remember emptyList()
-        val all = AirportCatalog.airportsInCountry(c.name)
+        val all = AirportCatalog.airportsInCountry(c.isoCode)
         val q = searchText.trim().lowercase()
         if (q.isEmpty()) all
         else all.filter {
@@ -558,19 +558,25 @@ fun SettingsBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
-                    Text(
-                        text = "VAANAMGO",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.6.sp,
-                        color = TextTertiary,
-                    )
-                    Text(
-                        text = "Settings & Sync",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = CrispWhite,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VaanamGoLogo(size = 38.dp)
+                    Column {
+                        Text(
+                            text = "VAANAMGO",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.6.sp,
+                            color = TextTertiary,
+                        )
+                        Text(
+                            text = "Settings & Sync",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = CrispWhite,
+                        )
+                    }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close), tint = SilverSecondary)

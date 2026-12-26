@@ -33,12 +33,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AppTab
+import com.example.data.repository.AirportCatalog
 import com.example.ui.components.CountryAirportPickerSheet
+import com.example.ui.components.CurrencyConverterSheet
 import com.example.ui.components.CurrencyPickerSheet
 import com.example.ui.components.FlightOfferDetailSheet
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.SettingsBottomSheet
+import com.example.ui.components.TravelPlanAlertSheet
 import com.example.ui.screens.AlertsScreen
+import com.example.ui.screens.LaunchScreen
 import com.example.ui.screens.LiveMapScreen
 import com.example.ui.screens.PricesScreen
 import com.example.ui.screens.SearchScreen
@@ -50,11 +54,22 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun VaanamApp(
+    initialOpenTab: String? = null,
+    initialFlightNumber: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     viewModel: VaanamViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    if (state.activeTab != AppTab.SEARCH) {
+    LaunchedEffect(initialOpenTab, initialFlightNumber) {
+        if (initialOpenTab != null || initialFlightNumber != null) {
+            viewModel.dismissLaunchScreen()
+            viewModel.openFromDeepLink(initialOpenTab, initialFlightNumber)
+            onDeepLinkConsumed()
+        }
+    }
+
+    if (state.activeTab != AppTab.SEARCH && !state.showLaunchScreen) {
         BackHandler { viewModel.selectTab(AppTab.SEARCH) }
     }
 
@@ -98,6 +113,7 @@ fun VaanamApp(
                 AppTab.SEARCH -> SearchScreen(
                     state = state,
                     onOpenSettings = { viewModel.setShowSettingsSheet(true) },
+                    onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
                     onOpenAirportPicker = viewModel::openAirportPicker,
                     onTripTypeChange = viewModel::setTripType,
                     onSwapAirports = viewModel::swapAirports,
@@ -112,9 +128,12 @@ fun VaanamApp(
                 AppTab.PRICES -> PricesScreen(
                     state = state,
                     onSelectForecastDay = viewModel::selectForecastDay,
+                    onSortOptionChange = viewModel::setSortOption,
+                    onToggleDirectOnly = viewModel::toggleDirectOnly,
                     onOfferClick = viewModel::openOfferDetail,
-                    onOpenCurrencyPicker = { viewModel.setShowCurrencyPicker(true) },
+                    onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
                     onToggleWatchRoute = viewModel::toggleWatchCurrentRoute,
+                    onConfigureTravelPlanAlert = viewModel::openTravelPlanAlertForCurrentRoute,
                     onEditSearch = { viewModel.selectTab(AppTab.SEARCH) },
                 )
 
@@ -122,6 +141,7 @@ fun VaanamApp(
                     state = state,
                     onSearchChange = viewModel::updateRadarSearch,
                     onSelectFlight = viewModel::selectLiveFlight,
+                    onSetMapLayer = viewModel::setMapLayer,
                     onCycleLayer = viewModel::cycleMapLayer,
                     onOpenAlertsForFlight = { viewModel.selectTab(AppTab.ALERTS) },
                 )
@@ -132,19 +152,25 @@ fun VaanamApp(
                     onMarkAlertRead = viewModel::markAlertRead,
                     onDismissAlert = viewModel::dismissAlert,
                     onMarkAllRead = viewModel::markAllAlertsRead,
+                    onRefreshAlerts = viewModel::refreshAlertsFeedNow,
+                    onAddTravelPlanAlert = viewModel::openTravelPlanAlertForCurrentRoute,
+                    onEditTravelPlanAlert = viewModel::editTravelPlanAlert,
+                    onToggleTravelPlanAlert = viewModel::toggleTravelPlanAlert,
                     onToggleWatchedRoute = viewModel::toggleWatchedRoute,
                     onOpenWatchedForecast = viewModel::openWatchedRouteForecast,
-                    onOpenCurrencyPicker = { viewModel.setShowCurrencyPicker(true) },
+                    onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
+                    onNotificationPermissionResult = viewModel::onNotificationPermissionChanged,
                     onLocationPermissionResult = viewModel::onLocationPermissionResult,
-                    onCheckGitHubSync = viewModel::checkGitHubReleaseSync,
+                    onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
                     onUpdatePreferences = viewModel::updatePreferences,
+                    onStatusToast = viewModel::showToast,
                 )
             }
         }
 
         // Ephemeral top status feedback pill
         AnimatedVisibility(
-            visible = state.statusMessage != null,
+            visible = state.statusMessage != null && !state.showLaunchScreen,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
             modifier = Modifier
@@ -172,14 +198,30 @@ fun VaanamApp(
             }
         }
 
-        FloatingGlassNavBar(
-            activeTab = state.activeTab,
-            unreadAlertsCount = state.unreadAlertsCount,
-            onSelectTab = viewModel::selectTab,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 520.dp),
-        )
+        if (!state.showLaunchScreen) {
+            FloatingGlassNavBar(
+                activeTab = state.activeTab,
+                unreadAlertsCount = state.unreadAlertsCount,
+                onSelectTab = viewModel::selectTab,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 520.dp),
+            )
+        }
+
+        // Minimalist AMOLED Launch Screen with motto & feature summary
+        AnimatedVisibility(
+            visible = state.showLaunchScreen,
+            enter = fadeIn(),
+            exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessLow)),
+        ) {
+            LaunchScreen(
+                countriesCount = AirportCatalog.countries.size,
+                currenciesCount = state.currencies.size,
+                liveFlightsCount = state.liveFlights.size.coerceAtLeast(18),
+                onContinue = viewModel::dismissLaunchScreen,
+            )
+        }
     }
 
     // Searchable Country -> Airport Bottom Sheet
@@ -189,6 +231,21 @@ fun VaanamApp(
             selectedAirport = if (forOrigin) state.searchQuery.origin else state.searchQuery.destination,
             onSelectAirport = viewModel::selectAirportFromPicker,
             onDismiss = viewModel::closeAirportPicker,
+        )
+    }
+
+    // Interactive All-World Currency Converter Sheet
+    if (state.showCurrencyConverter) {
+        CurrencyConverterSheet(
+            currencies = state.currencies,
+            initialFromCode = state.activeCurrency.code,
+            isLiveFxSynced = state.isLiveFxSynced,
+            onRefreshRates = viewModel::syncLiveExchangeRates,
+            onApplyAppCurrency = { code ->
+                viewModel.selectCurrency(code)
+                viewModel.setShowCurrencyConverter(false)
+            },
+            onDismiss = { viewModel.setShowCurrencyConverter(false) },
         )
     }
 
@@ -204,6 +261,19 @@ fun VaanamApp(
         )
     }
 
+    // Travel Plan Alert Rule Sheet (Cheaper Price & Shorter Flight Hours)
+    state.editingTravelPlanAlert?.let { draft ->
+        val isExisting = state.travelPlanAlerts.any { it.id == draft.id }
+        TravelPlanAlertSheet(
+            draft = draft,
+            currency = state.activeCurrency,
+            onSave = viewModel::saveTravelPlanAlert,
+            onTestNotification = viewModel::triggerTestNotification,
+            onDelete = if (isExisting) viewModel::deleteTravelPlanAlert else null,
+            onDismiss = viewModel::dismissTravelPlanAlertSheet,
+        )
+    }
+
     // Settings & GitHub Sync Sheet
     if (state.showSettingsSheet) {
         SettingsBottomSheet(
@@ -213,9 +283,9 @@ fun VaanamApp(
             dataSourceStatus = state.dataSourceStatus,
             onOpenCurrencyPicker = {
                 viewModel.setShowSettingsSheet(false)
-                viewModel.setShowCurrencyPicker(true)
+                viewModel.setShowCurrencyConverter(true)
             },
-            onCheckGitHubSync = viewModel::checkGitHubReleaseSync,
+            onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
             onDismiss = { viewModel.setShowSettingsSheet(false) },
         )
     }

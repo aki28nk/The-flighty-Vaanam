@@ -89,12 +89,13 @@ import com.example.R
 import com.example.data.model.Airport
 import com.example.data.model.CabinClass
 import com.example.data.model.TripType
-import com.example.data.repository.MockFlightData
 import com.example.data.repository.WorldGeoData
-import com.example.ui.components.DatePickerSheet
+import com.example.ui.components.CalendarPickerSheet
 import com.example.ui.components.IataTagPill
 import com.example.ui.components.PassengersClassSheet
 import com.example.ui.components.TactileCard
+import com.example.ui.components.VaanamGoLogo
+import com.example.util.rememberVaanamHaptics
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.BorderStrong
@@ -118,17 +119,19 @@ import kotlin.math.roundToInt
 fun SearchScreen(
     state: VaanamUiState,
     onOpenSettings: () -> Unit,
+    onOpenCurrencyConverter: () -> Unit,
     onOpenAirportPicker: (forOrigin: Boolean) -> Unit,
     onTripTypeChange: (TripType) -> Unit,
     onSwapAirports: () -> Unit,
-    onDepartDateChange: (String, String) -> Unit,
-    onReturnDateChange: (String, String) -> Unit,
+    onDepartDateChange: (String, String, Long) -> Unit,
+    onReturnDateChange: (String, String, Long) -> Unit,
     onClearDates: () -> Unit,
     onPassengersChange: (Int) -> Unit,
     onCabinChange: (CabinClass) -> Unit,
     onSearchFlights: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberVaanamHaptics()
     var showDepartPicker by remember { mutableStateOf(false) }
     var showReturnPicker by remember { mutableStateOf(false) }
     var showPaxSheet by remember { mutableStateOf(false) }
@@ -151,47 +154,68 @@ fun SearchScreen(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Header with catchy Tanglish brand identity
+        // Header with crisp VaanamGoLogo and catchy Tanglish brand identity
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(CrispWhite),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VaanamGoLogo(size = 34.dp)
+                Column {
                     Text(
                         text = stringResource(R.string.brand_header),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.6.sp,
+                        letterSpacing = 1.4.sp,
                         color = CrispWhite,
                     )
+                    Text(
+                        text = stringResource(R.string.brand_tagline),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                        color = TextTertiary,
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.brand_tagline),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                    color = TextTertiary,
-                    modifier = Modifier.padding(start = 15.dp),
-                )
             }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("settings_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.cd_settings),
-                    tint = SilverSecondary,
-                    modifier = Modifier.size(22.dp),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        onOpenCurrencyConverter()
+                    },
+                    modifier = Modifier.testTag("search_converter_button"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SurfaceSubtle)
+                            .border(1.dp, BorderStrong, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = state.activeCurrency.code,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CrispWhite,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        onOpenSettings()
+                    },
+                    modifier = Modifier.testTag("settings_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.cd_settings),
+                        tint = SilverSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
 
@@ -234,6 +258,7 @@ fun SearchScreen(
 
             IconButton(
                 onClick = {
+                    haptics.confirm()
                     swapAngle += 180f
                     onSwapAirports()
                 },
@@ -397,22 +422,24 @@ fun SearchScreen(
     }
 
     if (showDepartPicker) {
-        DatePickerSheet(
-            title = "SELECT DEPARTURE DATE",
-            choices = MockFlightData.departureDateChoices,
-            selectedShortLabel = query.departDateLabel,
-            onSelect = onDepartDateChange,
-            onClear = onClearDates,
+        CalendarPickerSheet(
+            title = "DEPARTURE DATE",
+            departEpochDay = query.departEpochDay,
+            returnEpochDay = query.returnEpochDay,
+            selectingReturn = false,
+            onSelectDate = onDepartDateChange,
+            onClearDates = onClearDates,
             onDismiss = { showDepartPicker = false },
         )
     }
     if (showReturnPicker) {
-        DatePickerSheet(
-            title = "SELECT RETURN DATE",
-            choices = MockFlightData.departureDateChoices,
-            selectedShortLabel = query.returnDateLabel,
-            onSelect = onReturnDateChange,
-            onClear = onClearDates,
+        CalendarPickerSheet(
+            title = "RETURN DATE",
+            departEpochDay = query.departEpochDay,
+            returnEpochDay = query.returnEpochDay,
+            selectingReturn = true,
+            onSelectDate = onReturnDateChange,
+            onClearDates = onClearDates,
             onDismiss = { showReturnPicker = false },
         )
     }
