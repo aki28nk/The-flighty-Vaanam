@@ -239,6 +239,7 @@ data class InAppPushBanner(
     val actionLabel: String = "VIEW",
     val actionUrl: String? = null,
     val targetTab: AppTab? = null,
+    val openUpdateSheet: Boolean = false,
 )
 
 enum class GitHubSyncState {
@@ -253,11 +254,15 @@ enum class GitHubSyncState {
 @Immutable
 data class GitHubSyncStatus(
     val state: GitHubSyncState = GitHubSyncState.IDLE,
-    val repoSlug: String = "aki28nk/Vaanam",
+    val repoSlug: String = "aki28nk/The-flighty-Vaanam",
     val installedVersion: String = "1.0",
     val latestTag: String? = null,
     val releaseNotes: String? = null,
-    val releaseUrl: String = "https://github.com/aki28nk/Vaanam/releases",
+    val fullReleaseNotes: String? = null,
+    val releaseUrl: String = "https://github.com/aki28nk/The-flighty-Vaanam/releases",
+    val apkDownloadUrl: String? = null,
+    val apkAssetName: String? = null,
+    val apkSizeBytes: Long? = null,
     val lastCheckedLabel: String = "Not checked yet",
 )
 

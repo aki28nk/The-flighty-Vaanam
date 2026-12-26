@@ -531,10 +531,9 @@ fun SettingsBottomSheet(
     dataSourceStatus: DataSourceStatus,
     onOpenCurrencyPicker: () -> Unit,
     onCheckGitHubSync: () -> Unit,
-    onTestUpdatePush: () -> Unit,
+    onOpenAppUpdateSheet: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val syncDotColor = when (gitHubSync.state) {
         GitHubSyncState.SYNCED -> StatusPositive
         GitHubSyncState.UPDATE_AVAILABLE -> StatusWarning
@@ -690,50 +689,20 @@ fun SettingsBottomSheet(
                             color = CrispWhite,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(42.dp)
+                                .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    runCatching {
-                                        context.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(gitHubSync.releaseUrl),
-                                            )
-                                        )
-                                    }
-                                }
+                                .clickable(onClick = onOpenAppUpdateSheet)
                                 .testTag("settings_download_update_button"),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = if (gitHubSync.state == GitHubSyncState.UPDATE_AVAILABLE) "UPDATE APP" else "RELEASES",
+                                    text = if (gitHubSync.state == GitHubSyncState.UPDATE_AVAILABLE) "UPDATE APP" else "DETAILS",
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = AmoledBlack,
                                 )
                             }
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SurfaceSubtle,
-                        border = BorderStroke(1.dp, BorderHairline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onTestUpdatePush)
-                            .testTag("settings_test_update_push_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "SEND TEST UPDATE NOTIFICATION",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = StatusPositive,
-                            )
                         }
                     }
                 }

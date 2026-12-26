@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AppTab
 import com.example.data.repository.AirportCatalog
+import com.example.ui.components.AppUpdateSheet
 import com.example.ui.components.CountryAirportPickerSheet
 import com.example.ui.components.CurrencyConverterSheet
 import com.example.ui.components.CurrencyPickerSheet
@@ -123,6 +124,7 @@ fun VaanamApp(
                 AppTab.SEARCH -> SearchScreen(
                     state = state,
                     onOpenSettings = { viewModel.setShowSettingsSheet(true) },
+                    onOpenAppUpdateSheet = { viewModel.setShowAppUpdateSheet(true) },
                     onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
                     onOpenAirportPicker = viewModel::openAirportPicker,
                     onTripTypeChange = viewModel::setTripType,
@@ -158,7 +160,6 @@ fun VaanamApp(
 
                 AppTab.ALERTS -> AlertsScreen(
                     state = state,
-                    onTrackLiveFlight = viewModel::trackFlightOnRadar,
                     onMarkAlertRead = viewModel::markAlertRead,
                     onDismissAlert = viewModel::dismissAlert,
                     onMarkAllRead = viewModel::markAllAlertsRead,
@@ -166,13 +167,8 @@ fun VaanamApp(
                     onAddTravelPlanAlert = viewModel::openTravelPlanAlertForCurrentRoute,
                     onEditTravelPlanAlert = viewModel::editTravelPlanAlert,
                     onToggleTravelPlanAlert = viewModel::toggleTravelPlanAlert,
-                    onToggleWatchedRoute = viewModel::toggleWatchedRoute,
-                    onOpenWatchedForecast = viewModel::openWatchedRouteForecast,
-                    onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
                     onNotificationPermissionResult = viewModel::onNotificationPermissionChanged,
-                    onLocationPermissionResult = viewModel::onLocationPermissionResult,
-                    onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
-                    onTestUpdatePush = viewModel::triggerTestAppUpdateNotification,
+                    onOpenAppUpdateSheet = { viewModel.setShowAppUpdateSheet(true) },
                     onUpdatePreferences = viewModel::updatePreferences,
                     onStatusToast = viewModel::showToast,
                 )
@@ -196,7 +192,9 @@ fun VaanamApp(
                     onActionClick = {
                         viewModel.dismissInAppPushBanner()
                         val url = banner.actionUrl
-                        if (url != null) {
+                        if (banner.openUpdateSheet) {
+                            viewModel.setShowAppUpdateSheet(true)
+                        } else if (url != null) {
                             runCatching {
                                 context.startActivity(
                                     android.content.Intent(
@@ -332,8 +330,20 @@ fun VaanamApp(
                 viewModel.setShowCurrencyConverter(true)
             },
             onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
-            onTestUpdatePush = viewModel::triggerTestAppUpdateNotification,
+            onOpenAppUpdateSheet = {
+                viewModel.setShowSettingsSheet(false)
+                viewModel.setShowAppUpdateSheet(true)
+            },
             onDismiss = { viewModel.setShowSettingsSheet(false) },
+        )
+    }
+
+    // In-App Update Details Sheet (aki28nk/The-flighty-Vaanam)
+    if (state.showAppUpdateSheet) {
+        AppUpdateSheet(
+            gitHubSync = state.gitHubSync,
+            onCheckUpdates = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
+            onDismiss = { viewModel.setShowAppUpdateSheet(false) },
         )
     }
 

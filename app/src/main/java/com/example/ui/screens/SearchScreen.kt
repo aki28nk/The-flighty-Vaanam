@@ -119,6 +119,7 @@ import kotlin.math.roundToInt
 fun SearchScreen(
     state: VaanamUiState,
     onOpenSettings: () -> Unit,
+    onOpenAppUpdateSheet: () -> Unit,
     onOpenCurrencyConverter: () -> Unit,
     onOpenAirportPicker: (forOrigin: Boolean) -> Unit,
     onTripTypeChange: (TripType) -> Unit,
@@ -241,7 +242,7 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .clickable {
                         haptics.tap()
-                        onOpenSettings()
+                        onOpenAppUpdateSheet()
                     }
                     .testTag("home_app_update_banner"),
             ) {

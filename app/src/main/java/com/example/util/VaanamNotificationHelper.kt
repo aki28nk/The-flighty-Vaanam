@@ -211,21 +211,22 @@ object VaanamNotificationHelper {
         if (!hasNotificationPermission(context)) return false
         ensureChannels(context)
 
-        val openReleaseIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(releaseUrl)).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        val openInAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_TAB, "APP_UPDATE")
         }
         val pi = PendingIntent.getActivity(
             context,
             APP_UPDATE_NOTIFICATION_ID,
-            openReleaseIntent,
+            openInAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
             .setSmallIcon(R.drawable.ic_stat_plane)
             .setContentTitle("VaanamGo Update Available • $tag")
-            .setContentText("New GitHub Release ready. Tap to download APK.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$tag is live on GitHub.\n$releaseNotes"))
+            .setContentText("Tap to view release notes & download APK.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$tag is available on aki28nk/The-flighty-Vaanam.\n$releaseNotes"))
             .setColor(0xFF32D74B.toInt())
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
