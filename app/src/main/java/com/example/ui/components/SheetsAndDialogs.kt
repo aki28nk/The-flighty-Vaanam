@@ -24,19 +24,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
+import com.example.data.model.SearchQuery
+import com.example.util.BookingHandoffHelper
+import com.example.util.rememberVaanamHaptics
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -220,6 +228,24 @@ fun CountryAirportPickerSheet(
                                 )
                             }
                             item { Spacer(modifier = Modifier.height(6.dp)) }
+                        }
+
+                        val nonCommercialNote = AirportCatalog.nonCommercialWarning(searchText)
+                        if (nonCommercialNote != null && matchingCountries.isEmpty() && directAirportMatches.isEmpty()) {
+                            item {
+                                TactileCard(
+                                    backgroundColor = SurfaceElevated,
+                                    borderColor = BorderStrong,
+                                    cornerRadius = 14.dp,
+                                ) {
+                                    Text(
+                                        text = nonCommercialNote,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                        color = SilverSecondary,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                }
+                            }
                         }
 
                         item {
@@ -916,22 +942,33 @@ fun PassengersClassSheet(
 @Composable
 fun FlightOfferDetailSheet(
     offer: FlightOffer,
+    searchQuery: SearchQuery,
     currency: CurrencyOption,
     onTrackLive: () -> Unit,
     onWatchRoute: () -> Unit,
+    onAddToExpenses: () -> Unit,
+    onStatusToast: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptics = rememberVaanamHaptics()
+    val partners = remember(offer, searchQuery) {
+        BookingHandoffHelper.buildBookingPartners(offer, searchQuery)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SurfaceMatte,
         contentColor = CrispWhite,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -980,7 +1017,105 @@ fun FlightOfferDetailSheet(
                     MonochromeDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Aircraft: ${offer.aircraft}", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = SilverSecondary)
-                        Text("${offer.seatsLeft} seats available", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = StatusPositive)
+                        Text("${offer.seatsLeft} seats left", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = StatusPositive)
+                    }
+                }
+            }
+
+            // Trusted Booking Platforms (pre-filled route, dates, pax & cabin)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "BOOK ON TRUSTED APP (PRE-FILLED)",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp,
+                    color = TextTertiary,
+                )
+                TactileCard(backgroundColor = SurfaceElevated, borderColor = BorderHairline, cornerRadius = 16.dp) {
+                    Column {
+                        partners.forEachIndexed { idx, partner ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        haptics.confirm()
+                                        val ok = BookingHandoffHelper.openBookingUrl(context, partner.url)
+                                        if (!ok) onStatusToast("No browser/app found to open ${partner.name}")
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("book_partner_${partner.id}"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = partner.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                                        color = CrispWhite,
+                                    )
+                                    Text(
+                                        text = partner.subtitle,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                                        color = SilverSecondary,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = "Open ${partner.name}",
+                                    tint = CrispWhite,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            if (idx < partners.lastIndex) {
+                                MonochromeDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Copy summary & Add to Expenses utility row
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceElevated,
+                    border = BorderStroke(1.dp, BorderHairline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptics.tick()
+                            BookingHandoffHelper.copyFlightSummary(context, offer, searchQuery, currency)
+                            onStatusToast("Flight summary copied")
+                        }
+                        .testTag("copy_flight_summary_button"),
+                ) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = SilverSecondary, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("COPY", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceElevated,
+                    border = BorderStroke(1.dp, BorderHairline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptics.confirm()
+                            onAddToExpenses()
+                        }
+                        .testTag("save_offer_to_expense_button"),
+                ) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = SilverSecondary, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("+ EXPENSE", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
                     }
                 }
             }
@@ -989,7 +1124,7 @@ fun FlightOfferDetailSheet(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(50.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable {
                             onWatchRoute()
@@ -1000,18 +1135,18 @@ fun FlightOfferDetailSheet(
                     border = BorderStroke(1.dp, BorderStrong),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("SET ALERT", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = CrispWhite)
+                        Text("WATCH ROUTE", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = CrispWhite)
                     }
                 }
                 Button(
                     onClick = onTrackLive,
-                    modifier = Modifier.weight(1.3f).height(52.dp),
+                    modifier = Modifier.weight(1.2f).height(50.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = CrispWhite, contentColor = AmoledBlack),
                 ) {
                     Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("TRACK LIVE", fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                    Text("TRACK LIVE", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
             }
         }

@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Flight
@@ -120,6 +121,7 @@ fun SearchScreen(
     state: VaanamUiState,
     onOpenSettings: () -> Unit,
     onOpenAppUpdateSheet: () -> Unit,
+    onOpenTripTools: () -> Unit,
     onOpenCurrencyConverter: () -> Unit,
     onOpenAirportPicker: (forOrigin: Boolean) -> Unit,
     onTripTypeChange: (TripType) -> Unit,
@@ -202,6 +204,20 @@ fun SearchScreen(
                             color = CrispWhite,
                         )
                     }
+                }
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        onOpenTripTools()
+                    },
+                    modifier = Modifier.testTag("home_trip_tools_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Calculate,
+                        contentDescription = "Open converter, calculator & expense notes",
+                        tint = SilverSecondary,
+                        modifier = Modifier.size(21.dp),
+                    )
                 }
                 IconButton(
                     onClick = {

@@ -22,6 +22,7 @@ import com.example.data.model.CabinClass
 import com.example.data.model.CurrencyOption
 import com.example.data.model.DataSourceStatus
 import com.example.data.model.DepartureAvailability
+import com.example.data.model.ExpenseCategory
 import com.example.data.model.FarePoint
 import com.example.data.model.FlightAlert
 import com.example.data.model.FlightOffer
@@ -35,6 +36,8 @@ import com.example.data.model.MapLayerMode
 import com.example.data.model.NearbyFlightInfo
 import com.example.data.model.SearchQuery
 import com.example.data.model.TravelPlanAlert
+import com.example.data.model.TripExpense
+import com.example.data.model.TripToolsTab
 import com.example.data.model.TripType
 import com.example.data.model.WatchedRoute
 import com.example.data.repository.AirportCatalog
@@ -93,6 +96,10 @@ data class VaanamUiState(
     val dataSourceStatus: DataSourceStatus = ApiConfig.currentStatus(),
     val showSettingsSheet: Boolean = false,
     val showAppUpdateSheet: Boolean = false,
+    val tripToolsTab: TripToolsTab? = null,
+    val tripExpenses: List<TripExpense> = emptyList(),
+    val tripNoteText: String = "",
+    val tripBudgetInr: Double = 0.0,
     val showCurrencyPicker: Boolean = false,
     val showCurrencyConverter: Boolean = false,
     val showAirportPickerForOrigin: Boolean? = null,
@@ -186,6 +193,21 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        viewModelScope.launch {
+            preferencesStore.tripExpensesFlow.collect { expenses ->
+                _uiState.update { it.copy(tripExpenses = expenses) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesStore.tripNoteTextFlow.collect { note ->
+                _uiState.update { it.copy(tripNoteText = note) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesStore.tripBudgetInrFlow.collect { budget ->
+                _uiState.update { it.copy(tripBudgetInr = budget) }
+            }
+        }
         loadInitialData()
         syncLiveExchangeRates()
         viewModelScope.launch {
@@ -265,6 +287,66 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowAppUpdateSheet(show: Boolean) {
         _uiState.update { it.copy(showAppUpdateSheet = show) }
+    }
+
+    fun openTripTools(tab: TripToolsTab) {
+        _uiState.update { it.copy(tripToolsTab = tab) }
+    }
+
+    fun closeTripTools() {
+        _uiState.update { it.copy(tripToolsTab = null) }
+    }
+
+    fun addTripExpense(title: String, amountInActiveCurrency: Double, category: ExpenseCategory) {
+        val rate = _uiState.value.activeCurrency.rateFromInr.coerceAtLeast(0.0001)
+        val amountInr = amountInActiveCurrency / rate
+        val stamp = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date())
+        val item = TripExpense(
+            id = "exp_${System.currentTimeMillis()}",
+            title = title.trim().ifEmpty { category.label },
+            amountInr = amountInr,
+            category = category,
+            createdAtLabel = stamp,
+        )
+        val updated = listOf(item) + _uiState.value.tripExpenses
+        _uiState.update { it.copy(tripExpenses = updated) }
+        viewModelScope.launch { preferencesStore.saveTripExpenses(updated) }
+    }
+
+    fun addOfferToExpenses(offer: FlightOffer) {
+        val stamp = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date())
+        val item = TripExpense(
+            id = "exp_${System.currentTimeMillis()}",
+            title = "${offer.airlineCode} ${offer.flightNumber} • ${offer.originIata}→${offer.destinationIata}",
+            amountInr = offer.priceInr.toDouble(),
+            category = ExpenseCategory.FLIGHT,
+            createdAtLabel = stamp,
+        )
+        val updated = listOf(item) + _uiState.value.tripExpenses
+        _uiState.update {
+            it.copy(
+                tripExpenses = updated,
+                statusMessage = "Saved to expenses",
+            )
+        }
+        viewModelScope.launch { preferencesStore.saveTripExpenses(updated) }
+    }
+
+    fun deleteTripExpense(id: String) {
+        val updated = _uiState.value.tripExpenses.filterNot { it.id == id }
+        _uiState.update { it.copy(tripExpenses = updated) }
+        viewModelScope.launch { preferencesStore.saveTripExpenses(updated) }
+    }
+
+    fun updateTripNote(text: String) {
+        _uiState.update { it.copy(tripNoteText = text) }
+        viewModelScope.launch { preferencesStore.saveTripNoteText(text) }
+    }
+
+    fun updateTripBudget(budgetInr: Double) {
+        val safe = budgetInr.coerceAtLeast(0.0)
+        _uiState.update { it.copy(tripBudgetInr = safe) }
+        viewModelScope.launch { preferencesStore.saveTripBudgetInr(safe) }
     }
 
     private fun showInAppBanner(

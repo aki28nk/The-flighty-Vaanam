@@ -283,3 +283,26 @@ data class DataSourceStatus(
     val isLiveFaresConfigured: Boolean,
     val isMapsSdkConfigured: Boolean,
 )
+
+enum class TripToolsTab(val label: String) {
+    CONVERT("Convert"),
+    CALC("Calc"),
+    EXPENSES("Notes & Budget"),
+}
+
+enum class ExpenseCategory(val label: String) {
+    FLIGHT("Flight"),
+    HOTEL("Hotel"),
+    FOOD("Food"),
+    TRANSIT("Transit"),
+    OTHER("Other"),
+}
+
+@Immutable
+data class TripExpense(
+    val id: String,
+    val title: String,
+    val amountInr: Double,
+    val category: ExpenseCategory = ExpenseCategory.OTHER,
+    val createdAtLabel: String = "Today",
+)

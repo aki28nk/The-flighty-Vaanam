@@ -144,11 +144,45 @@ object AirportCatalog {
         a("LIM", "Jorge Chavez Intl", "Lima", "Peru", "PE", -12.0219, -77.1143),
     )
 
-    // Generate fallback gateway airports for every remaining ISO country worldwide so ALL ~240 countries appear!
+    // Territories with no scheduled commercial passenger airports (never synthesize fake airports for these)
+    private val nonCommercialIsoCodes = setOf(
+        "AQ", // Antarctica
+        "BV", // Bouvet Island
+        "HM", // Heard Island & McDonald Islands
+        "GS", // South Georgia & South Sandwich Islands
+        "TF", // French Southern Territories
+        "IO", // British Indian Ocean Territory
+        "UM", // U.S. Minor Outlying Islands
+        "VA", // Vatican City
+        "PN", // Pitcairn Islands
+    )
+
+    private val curatedIataSet: Set<String> by lazy { curatedAirports.map { it.iata }.toSet() }
+
+    fun isCuratedAirport(iata: String): Boolean = iata in curatedIataSet
+
+    fun isNonCommercialRegion(countryCode: String): Boolean =
+        countryCode.uppercase(Locale.US) in nonCommercialIsoCodes
+
+    fun nonCommercialWarning(rawQuery: String): String? {
+        val q = rawQuery.trim().lowercase(Locale.US)
+        if (q.isEmpty()) return null
+        return when {
+            "antarct" in q || q == "aq" ->
+                "No scheduled commercial passenger airport in Antarctica. Pick a gateway city such as Buenos Aires (EZE) or Santiago (SCL) instead."
+            "vatican" in q || q == "va" ->
+                "Vatican City has no commercial airport. Search Rome (FCO) instead."
+            "bouvet" in q || "heard" in q || "south georgia" in q || "pitcairn" in q ->
+                "No scheduled commercial flights operate to this remote territory."
+            else -> null
+        }
+    }
+
+    // Generate fallback gateway airports only for inhabited countries with commercial aviation
     val allAirports: List<Airport> by lazy {
         val coveredCodes = curatedAirports.map { it.countryCode }.toSet()
         val extras = Locale.getISOCountries()
-            .filter { it.length == 2 && it !in coveredCodes }
+            .filter { it.length == 2 && it !in coveredCodes && it !in nonCommercialIsoCodes }
             .mapNotNull { cc ->
                 val countryName = runCatching { Locale("", cc).getDisplayCountry(Locale.ENGLISH) }.getOrNull()
                 if (countryName.isNullOrBlank()) return@mapNotNull null
@@ -159,7 +193,7 @@ object AirportCatalog {
                 val syntheticIata = "${cc}${countryName.firstOrNull()?.uppercaseChar() ?: 'X'}"
                 Airport(
                     iata = syntheticIata,
-                    name = "$countryName International",
+                    name = "$countryName Main Airport",
                     city = countryName,
                     country = countryName,
                     countryCode = cc,

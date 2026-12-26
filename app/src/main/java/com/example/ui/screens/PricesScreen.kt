@@ -257,7 +257,11 @@ fun PricesScreen(
                         ) {
                             Icon(Icons.Rounded.Star, contentDescription = null, tint = CrispWhite, modifier = Modifier.size(13.dp))
                             Text(
-                                text = if (selectedDay?.isCheapest == true || liveCurrentFare <= 49000) "LOWEST IN 30 DAYS" else "MONITOR 14-DAY DIP",
+                                text = when {
+                                    !state.dataSourceStatus.isLiveFaresConfigured -> "EST. FARE MODEL • VERIFY ON BOOKING"
+                                    selectedDay?.isCheapest == true || liveCurrentFare <= 49000 -> "LOWEST IN 30 DAYS"
+                                    else -> "MONITOR 14-DAY DIP"
+                                },
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -375,18 +379,91 @@ fun PricesScreen(
             }
         }
 
-        // All Available Airline Offer Cards with smooth reorder animation
-        items(displayedOffers, key = { it.id }) { offer ->
-            AirlineOfferCard(
-                offer = offer,
-                liveOffset = state.livePriceTickOffset,
-                currency = currency,
-                modifier = Modifier.animateItem(),
-                onClick = {
-                    haptics.tap()
-                    onOfferClick(offer)
-                },
-            )
+        // Honest indicator when no direct flights operate on this route
+        if (state.offers.isNotEmpty() && state.offers.none { it.isDirect }) {
+            item {
+                TactileCard(
+                    backgroundColor = SurfaceElevated,
+                    borderColor = BorderStrong,
+                    cornerRadius = 14.dp,
+                ) {
+                    Text(
+                        text = "No direct flights on this route • Showing realistic 1–2 stop hub connections.",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = SilverSecondary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+
+        // Handle empty lists honestly instead of fabricating flights
+        if (state.offers.isEmpty()) {
+            item {
+                TactileCard(
+                    backgroundColor = SurfaceMatte,
+                    borderColor = BorderStrong,
+                    cornerRadius = 18.dp,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "No scheduled commercial flights found",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CrispWhite,
+                        )
+                        Text(
+                            text = "This route does not have regular commercial passenger service in our directory. Try selecting a nearby major hub airport.",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            color = SilverSecondary,
+                        )
+                    }
+                }
+            }
+        } else if (state.directOnly && displayedOffers.isEmpty()) {
+            item {
+                TactileCard(
+                    backgroundColor = SurfaceMatte,
+                    borderColor = BorderStrong,
+                    cornerRadius = 18.dp,
+                    onClick = {
+                        haptics.tap()
+                        onToggleDirectOnly()
+                    },
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "No direct flights on this route",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CrispWhite,
+                        )
+                        Text(
+                            text = "Tap to show connecting flights (${state.offers.size} options via major hubs).",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                            color = SilverSecondary,
+                        )
+                    }
+                }
+            }
+        } else {
+            // Route-realistic Airline Offer Cards with smooth reorder animation
+            items(displayedOffers, key = { it.id }) { offer ->
+                AirlineOfferCard(
+                    offer = offer,
+                    liveOffset = state.livePriceTickOffset,
+                    currency = currency,
+                    modifier = Modifier.animateItem(),
+                    onClick = {
+                        haptics.tap()
+                        onOfferClick(offer)
+                    },
+                )
+            }
         }
     }
 }

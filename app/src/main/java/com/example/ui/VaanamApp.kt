@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AppTab
+import com.example.data.model.TripToolsTab
 import com.example.data.repository.AirportCatalog
 import com.example.ui.components.AppUpdateSheet
 import com.example.ui.components.CountryAirportPickerSheet
@@ -41,13 +42,14 @@ import com.example.ui.components.CurrencyPickerSheet
 import com.example.ui.components.FlightOfferDetailSheet
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.InAppNotificationBanner
-import com.example.ui.components.SettingsBottomSheet
 import com.example.ui.components.TravelPlanAlertSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.LaunchScreen
 import com.example.ui.screens.LiveMapScreen
 import com.example.ui.screens.PricesScreen
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TripToolsScreen
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -125,6 +127,7 @@ fun VaanamApp(
                     state = state,
                     onOpenSettings = { viewModel.setShowSettingsSheet(true) },
                     onOpenAppUpdateSheet = { viewModel.setShowAppUpdateSheet(true) },
+                    onOpenTripTools = { viewModel.openTripTools(TripToolsTab.CALC) },
                     onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
                     onOpenAirportPicker = viewModel::openAirportPicker,
                     onTripTypeChange = viewModel::setTripType,
@@ -242,7 +245,7 @@ fun VaanamApp(
             }
         }
 
-        if (!state.showLaunchScreen) {
+        if (!state.showLaunchScreen && !state.showSettingsSheet && state.tripToolsTab == null) {
             FloatingGlassNavBar(
                 activeTab = state.activeTab,
                 unreadAlertsCount = state.unreadAlertsCount,
@@ -250,6 +253,50 @@ fun VaanamApp(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 520.dp),
+            )
+        }
+
+        // Dedicated full-screen Settings Page
+        AnimatedVisibility(
+            visible = state.showSettingsSheet && !state.showLaunchScreen,
+            enter = slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(),
+        ) {
+            SettingsScreen(
+                state = state,
+                onBack = { viewModel.setShowSettingsSheet(false) },
+                onOpenCurrencyPicker = {
+                    viewModel.setShowCurrencyPicker(true)
+                },
+                onOpenTripTools = { tab ->
+                    viewModel.openTripTools(tab)
+                },
+                onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
+                onOpenAppUpdateSheet = { viewModel.setShowAppUpdateSheet(true) },
+                onNotificationPermissionResult = viewModel::onNotificationPermissionChanged,
+                onUpdatePreferences = viewModel::updatePreferences,
+                onStatusToast = viewModel::showToast,
+            )
+        }
+
+        // Dedicated full-screen Trip Tools Page (Convert / Calc / Notes & Budget)
+        AnimatedVisibility(
+            visible = state.tripToolsTab != null && !state.showLaunchScreen,
+            enter = slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(),
+        ) {
+            val startTab = state.tripToolsTab ?: TripToolsTab.CONVERT
+            TripToolsScreen(
+                state = state,
+                initialTab = startTab,
+                onBack = viewModel::closeTripTools,
+                onRefreshRates = viewModel::syncLiveExchangeRates,
+                onApplyAppCurrency = viewModel::selectCurrency,
+                onAddExpense = viewModel::addTripExpense,
+                onDeleteExpense = viewModel::deleteTripExpense,
+                onUpdateNote = viewModel::updateTripNote,
+                onUpdateBudget = viewModel::updateTripBudget,
+                onStatusToast = viewModel::showToast,
             )
         }
 
@@ -318,26 +365,6 @@ fun VaanamApp(
         )
     }
 
-    // Settings & GitHub Sync Sheet
-    if (state.showSettingsSheet) {
-        SettingsBottomSheet(
-            activeCurrency = state.activeCurrency,
-            isLiveFxSynced = state.isLiveFxSynced,
-            gitHubSync = state.gitHubSync,
-            dataSourceStatus = state.dataSourceStatus,
-            onOpenCurrencyPicker = {
-                viewModel.setShowSettingsSheet(false)
-                viewModel.setShowCurrencyConverter(true)
-            },
-            onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
-            onOpenAppUpdateSheet = {
-                viewModel.setShowSettingsSheet(false)
-                viewModel.setShowAppUpdateSheet(true)
-            },
-            onDismiss = { viewModel.setShowSettingsSheet(false) },
-        )
-    }
-
     // In-App Update Details Sheet (aki28nk/The-flighty-Vaanam)
     if (state.showAppUpdateSheet) {
         AppUpdateSheet(
@@ -347,13 +374,16 @@ fun VaanamApp(
         )
     }
 
-    // Flight Offer Detail Bottom Sheet
+    // Flight Offer Detail Bottom Sheet with Trusted Booking Handoff
     state.selectedOffer?.let { offer ->
         FlightOfferDetailSheet(
             offer = offer,
+            searchQuery = state.searchQuery,
             currency = state.activeCurrency,
             onTrackLive = { viewModel.trackFlightOnRadar(offer.flightNumber) },
             onWatchRoute = viewModel::toggleWatchCurrentRoute,
+            onAddToExpenses = { viewModel.addOfferToExpenses(offer) },
+            onStatusToast = viewModel::showToast,
             onDismiss = { viewModel.openOfferDetail(null) },
         )
     }

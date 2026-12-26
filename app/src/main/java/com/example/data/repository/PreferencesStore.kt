@@ -4,11 +4,14 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AlertPreferences
+import com.example.data.model.ExpenseCategory
 import com.example.data.model.TravelPlanAlert
+import com.example.data.model.TripExpense
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -28,6 +31,9 @@ class PreferencesStore(private val context: Context) {
         val CURRENCY_CODE = stringPreferencesKey("currency_code")
         val LAST_NOTIFIED_RELEASE_TAG = stringPreferencesKey("last_notified_release_tag")
         val TRAVEL_PLAN_ALERTS = stringPreferencesKey("travel_plan_alerts_json")
+        val TRIP_EXPENSES = stringPreferencesKey("trip_expenses_json")
+        val TRIP_NOTE_TEXT = stringPreferencesKey("trip_note_text")
+        val TRIP_BUDGET_INR = doublePreferencesKey("trip_budget_inr")
     }
 
     val preferencesFlow: Flow<AlertPreferences> = context.vaanamDataStore.data.map { prefs ->
@@ -50,6 +56,19 @@ class PreferencesStore(private val context: Context) {
     val travelPlanAlertsFlow: Flow<List<TravelPlanAlert>?> = context.vaanamDataStore.data.map { prefs ->
         val raw = prefs[Keys.TRAVEL_PLAN_ALERTS] ?: return@map null
         runCatching { decodePlans(raw) }.getOrNull()
+    }
+
+    val tripExpensesFlow: Flow<List<TripExpense>> = context.vaanamDataStore.data.map { prefs ->
+        val raw = prefs[Keys.TRIP_EXPENSES] ?: return@map emptyList()
+        runCatching { decodeExpenses(raw) }.getOrDefault(emptyList())
+    }
+
+    val tripNoteTextFlow: Flow<String> = context.vaanamDataStore.data.map { prefs ->
+        prefs[Keys.TRIP_NOTE_TEXT].orEmpty()
+    }
+
+    val tripBudgetInrFlow: Flow<Double> = context.vaanamDataStore.data.map { prefs ->
+        prefs[Keys.TRIP_BUDGET_INR] ?: 0.0
     }
 
     suspend fun setLastNotifiedReleaseTag(tag: String) {
@@ -76,6 +95,61 @@ class PreferencesStore(private val context: Context) {
         context.vaanamDataStore.edit { prefs ->
             prefs[Keys.TRAVEL_PLAN_ALERTS] = encoded
         }
+    }
+
+    suspend fun saveTripExpenses(expenses: List<TripExpense>) {
+        val encoded = encodeExpenses(expenses)
+        context.vaanamDataStore.edit { prefs ->
+            prefs[Keys.TRIP_EXPENSES] = encoded
+        }
+    }
+
+    suspend fun saveTripNoteText(text: String) {
+        context.vaanamDataStore.edit { prefs ->
+            prefs[Keys.TRIP_NOTE_TEXT] = text
+        }
+    }
+
+    suspend fun saveTripBudgetInr(budgetInr: Double) {
+        context.vaanamDataStore.edit { prefs ->
+            prefs[Keys.TRIP_BUDGET_INR] = budgetInr.coerceAtLeast(0.0)
+        }
+    }
+
+    private fun encodeExpenses(items: List<TripExpense>): String {
+        val arr = JSONArray()
+        items.forEach { e ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", e.id)
+                    put("title", e.title)
+                    put("amountInr", e.amountInr)
+                    put("category", e.category.name)
+                    put("createdAtLabel", e.createdAtLabel)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeExpenses(raw: String): List<TripExpense> {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<TripExpense>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val catName = obj.optString("category", ExpenseCategory.OTHER.name)
+            val category = runCatching { ExpenseCategory.valueOf(catName) }.getOrDefault(ExpenseCategory.OTHER)
+            out.add(
+                TripExpense(
+                    id = obj.getString("id"),
+                    title = obj.getString("title"),
+                    amountInr = obj.optDouble("amountInr", 0.0),
+                    category = category,
+                    createdAtLabel = obj.optString("createdAtLabel", "Today"),
+                )
+            )
+        }
+        return out
     }
 
     private fun encodePlans(plans: List<TravelPlanAlert>): String {

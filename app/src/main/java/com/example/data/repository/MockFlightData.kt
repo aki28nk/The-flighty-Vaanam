@@ -69,9 +69,29 @@ object MockFlightData {
         return rawPoints.map { it.copy(isCheapest = it.priceInr == minPrice) }
     }
 
+    private enum class WorldRegion {
+        INDIA, MIDDLE_EAST, EUROPE, SE_ASIA, EAST_ASIA, OCEANIA, NORTH_AMERICA, SOUTH_AMERICA, AFRICA
+    }
+
+    private fun regionForCountry(cc: String): WorldRegion {
+        return when (cc.uppercase()) {
+            "IN", "LK", "NP", "BD", "PK", "MV" -> WorldRegion.INDIA
+            "AE", "QA", "OM", "BH", "KW", "SA", "JO", "IL", "TR" -> WorldRegion.MIDDLE_EAST
+            "SG", "MY", "TH", "VN", "ID", "PH", "KH", "LA", "MM", "BN" -> WorldRegion.SE_ASIA
+            "JP", "KR", "CN", "HK", "TW", "MO", "MN" -> WorldRegion.EAST_ASIA
+            "AU", "NZ", "FJ", "PG", "WS", "TO", "VU" -> WorldRegion.OCEANIA
+            "US", "CA", "MX" -> WorldRegion.NORTH_AMERICA
+            "BR", "AR", "CL", "CO", "PE", "EC", "UY", "PY", "BO", "VE" -> WorldRegion.SOUTH_AMERICA
+            "GB", "IE", "FR", "DE", "NL", "BE", "CH", "AT", "IT", "ES", "PT", "SE", "NO", "DK", "FI", "PL", "CZ", "GR", "HU", "RO", "IS" -> WorldRegion.EUROPE
+            "EG", "ZA", "KE", "ET", "NG", "MA", "GH", "TZ", "UG", "DZ", "TN", "MU", "SC" -> WorldRegion.AFRICA
+            else -> WorldRegion.EUROPE
+        }
+    }
+
     /**
-     * Generates ALL 12 major airlines with realistic schedules, durationMinutes (for accurate sorting),
-     * aircraft, stops, and fares.
+     * Generates route-realistic airline options based on actual carrier networks, hubs,
+     * served world regions, and aircraft range limits. Never invents direct flights on
+     * non-hub or out-of-range pairs, and returns empty for non-commercial territories.
      */
     fun buildOffers(
         origin: Airport,
@@ -79,57 +99,238 @@ object MockFlightData {
         cabinClass: CabinClass,
         selectedDayOffset: Int,
     ): List<FlightOffer> {
+        if (origin.iata == destination.iata) return emptyList()
+        if (AirportCatalog.isNonCommercialRegion(origin.countryCode) ||
+            AirportCatalog.isNonCommercialRegion(destination.countryCode)
+        ) {
+            return emptyList()
+        }
+
+        val bothCurated = AirportCatalog.isCuratedAirport(origin.iata) &&
+            AirportCatalog.isCuratedAirport(destination.iata)
+        val origRegion = regionForCountry(origin.countryCode)
+        val destRegion = regionForCountry(destination.countryCode)
+        val isDomesticIndia = origin.countryCode == "IN" && destination.countryCode == "IN"
         val isDefault = origin.iata == "MAA" && destination.iata == "LHR"
+
         val km = FlightMath.haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
-        val baseHours = (km / 810.0).coerceAtLeast(1.4)
+        val baseHours = (km / 810.0).coerceAtLeast(1.1)
         val dayDelta = ((selectedDayOffset - 6) * 450).coerceIn(-3500, 4200)
         val mult = cabinClass.multiplier
+        val baseFare = if (isDefault) (48200.0 * mult) else (((km * 5.45) + 6900).coerceIn(4800.0, 148000.0) * mult)
 
-        val baseFare = if (isDefault) (48200.0 * mult) else (((km * 5.65) + 7400).coerceIn(7800.0, 128000.0) * mult)
-
-        data class CarrierSpec(
+        data class CarrierNetwork(
             val name: String,
             val code: String,
             val num: String,
-            val direct: Boolean,
-            val hub: String,
+            val hubIatas: Set<String>,
+            val hubCountryCodes: Set<String>,
+            val primaryHubLabel: String,
+            val servedRegions: Set<WorldRegion>,
+            val maxDirectRangeKm: Double,
             val priceFactor: Double,
-            val extraHrs: Double,
+            val connectExtraHrs: Double,
             val dep: String,
             val arr: String,
             val nextDay: Int,
             val aircraft: String,
-            val badge: String? = null,
+            val shortHaulAircraft: String,
             val seats: Int = 6,
         )
 
-        val carriers = listOf(
-            CarrierSpec("AIR INDIA", "AI", "129", true, "", 1.00, 0.0, "05:45", "11:30", 0, "B787-8", "BEST VALUE", 4),
-            CarrierSpec("INDIGO", "6E", "1051", false, "DXB", 0.91, 3.1, "06:20", "16:10", 0, "A321neo", "BUDGET", 9),
-            CarrierSpec("ETIHAD", "EY", "271", false, "AUH", 0.97, 3.4, "21:40", "07:05", 1, "B787-10", null, 7),
-            CarrierSpec("QATAR AIRWAYS", "QR", "529", false, "DOH", 1.03, 3.8, "04:10", "13:50", 0, "A350-900", "TOP RATED", 5),
-            CarrierSpec("EMIRATES", "EK", "543", false, "DXB", 1.07, 4.7, "03:50", "14:25", 0, "B777-300ER", "POPULAR", 7),
-            CarrierSpec("TURKISH AIRLINES", "TK", "717", false, "IST", 1.01, 4.2, "07:05", "17:20", 0, "A350-900", null, 6),
-            CarrierSpec("LUFTHANSA", "LH", "759", false, "FRA", 1.11, 3.7, "02:15", "11:45", 0, "A340-300", null, 4),
-            CarrierSpec("BRITISH AIRWAYS", "BA", "036", true, "", 1.18, 0.1, "05:25", "11:15", 0, "B787-9", "DIRECT", 3),
-            CarrierSpec("VIRGIN ATLANTIC", "VS", "301", true, "", 1.15, 0.25, "13:25", "19:20", 0, "A350-1000", "DIRECT", 5),
-            CarrierSpec("SINGAPORE AIRLINES", "SQ", "527", false, "SIN", 1.22, 6.2, "23:15", "16:30", 1, "A350-900", null, 8),
-            CarrierSpec("KLM", "KL", "872", false, "AMS", 1.09, 4.1, "01:45", "12:05", 0, "B787-9", null, 6),
-            CarrierSpec("AIR FRANCE", "AF", "191", false, "CDG", 1.13, 4.4, "02:55", "13:35", 0, "B777-200", null, 5),
-            CarrierSpec("SWISS", "LX", "155", false, "ZRH", 1.16, 4.0, "03:20", "13:15", 0, "A330-300", null, 3),
-            CarrierSpec("CATHAY PACIFIC", "CX", "632", false, "HKG", 1.25, 7.0, "19:50", "14:40", 1, "A350-1000", null, 9),
+        val networks = listOf(
+            CarrierNetwork(
+                "AIR INDIA", "AI", "129",
+                hubIatas = setOf("DEL", "BOM", "MAA", "BLR", "HYD"),
+                hubCountryCodes = setOf("IN"),
+                primaryHubLabel = "DEL",
+                servedRegions = setOf(WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.EUROPE, WorldRegion.SE_ASIA, WorldRegion.EAST_ASIA, WorldRegion.OCEANIA, WorldRegion.NORTH_AMERICA),
+                maxDirectRangeKm = 14500.0,
+                priceFactor = 1.00, connectExtraHrs = 3.2, dep = "05:45", arr = "11:30", nextDay = 0,
+                aircraft = "B787-8", shortHaulAircraft = "A320neo", seats = 4,
+            ),
+            CarrierNetwork(
+                "INDIGO", "6E", "1051",
+                hubIatas = setOf("DEL", "BOM", "MAA", "BLR", "HYD", "CCU"),
+                hubCountryCodes = setOf("IN"),
+                primaryHubLabel = "DEL",
+                // Strictly short/medium-haul regional network (never long-haul US/AU/SA)
+                servedRegions = setOf(WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.SE_ASIA),
+                maxDirectRangeKm = 4600.0,
+                priceFactor = 0.86, connectExtraHrs = 2.8, dep = "06:20", arr = "11:45", nextDay = 0,
+                aircraft = "A321neo", shortHaulAircraft = "A320neo", seats = 9,
+            ),
+            CarrierNetwork(
+                "EMIRATES", "EK", "543",
+                hubIatas = setOf("DXB"), hubCountryCodes = setOf("AE"), primaryHubLabel = "DXB",
+                servedRegions = WorldRegion.entries.toSet(),
+                maxDirectRangeKm = 14200.0,
+                priceFactor = 1.08, connectExtraHrs = 3.9, dep = "03:50", arr = "14:25", nextDay = 0,
+                aircraft = "B777-300ER", shortHaulAircraft = "B777-300ER", seats = 7,
+            ),
+            CarrierNetwork(
+                "QATAR AIRWAYS", "QR", "529",
+                hubIatas = setOf("DOH"), hubCountryCodes = setOf("QA"), primaryHubLabel = "DOH",
+                servedRegions = WorldRegion.entries.toSet(),
+                maxDirectRangeKm = 14600.0,
+                priceFactor = 1.05, connectExtraHrs = 3.6, dep = "04:10", arr = "13:50", nextDay = 0,
+                aircraft = "A350-900", shortHaulAircraft = "A320", seats = 5,
+            ),
+            CarrierNetwork(
+                "ETIHAD", "EY", "271",
+                hubIatas = setOf("AUH"), hubCountryCodes = setOf("AE"), primaryHubLabel = "AUH",
+                servedRegions = setOf(WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.EUROPE, WorldRegion.SE_ASIA, WorldRegion.EAST_ASIA, WorldRegion.OCEANIA, WorldRegion.NORTH_AMERICA, WorldRegion.AFRICA),
+                maxDirectRangeKm = 13800.0,
+                priceFactor = 0.99, connectExtraHrs = 3.4, dep = "21:40", arr = "07:05", nextDay = 1,
+                aircraft = "B787-10", shortHaulAircraft = "A321", seats = 7,
+            ),
+            CarrierNetwork(
+                "SINGAPORE AIRLINES", "SQ", "527",
+                hubIatas = setOf("SIN"), hubCountryCodes = setOf("SG"), primaryHubLabel = "SIN",
+                servedRegions = setOf(WorldRegion.INDIA, WorldRegion.SE_ASIA, WorldRegion.EAST_ASIA, WorldRegion.OCEANIA, WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.MIDDLE_EAST, WorldRegion.AFRICA),
+                maxDirectRangeKm = 15400.0,
+                priceFactor = 1.18, connectExtraHrs = 4.6, dep = "23:15", arr = "16:30", nextDay = 1,
+                aircraft = "A350-900", shortHaulAircraft = "B787-10", seats = 8,
+            ),
+            CarrierNetwork(
+                "BRITISH AIRWAYS", "BA", "036",
+                hubIatas = setOf("LHR", "LGW"), hubCountryCodes = setOf("GB"), primaryHubLabel = "LHR",
+                servedRegions = setOf(WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.SOUTH_AMERICA, WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.AFRICA, WorldRegion.EAST_ASIA, WorldRegion.SE_ASIA),
+                maxDirectRangeKm = 12200.0,
+                priceFactor = 1.16, connectExtraHrs = 3.8, dep = "05:25", arr = "11:15", nextDay = 0,
+                aircraft = "B787-9", shortHaulAircraft = "A320neo", seats = 3,
+            ),
+            CarrierNetwork(
+                "VIRGIN ATLANTIC", "VS", "301",
+                hubIatas = setOf("LHR", "MAN"), hubCountryCodes = setOf("GB"), primaryHubLabel = "LHR",
+                servedRegions = setOf(WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.INDIA),
+                maxDirectRangeKm = 10500.0,
+                priceFactor = 1.14, connectExtraHrs = 3.5, dep = "13:25", arr = "19:20", nextDay = 0,
+                aircraft = "A350-1000", shortHaulAircraft = "A330-900", seats = 5,
+            ),
+            CarrierNetwork(
+                "LUFTHANSA", "LH", "759",
+                hubIatas = setOf("FRA", "MUC"), hubCountryCodes = setOf("DE"), primaryHubLabel = "FRA",
+                servedRegions = setOf(WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.SOUTH_AMERICA, WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.EAST_ASIA, WorldRegion.SE_ASIA, WorldRegion.AFRICA),
+                maxDirectRangeKm = 12400.0,
+                priceFactor = 1.11, connectExtraHrs = 3.6, dep = "02:15", arr = "11:45", nextDay = 0,
+                aircraft = "A350-900", shortHaulAircraft = "A321neo", seats = 4,
+            ),
+            CarrierNetwork(
+                "TURKISH AIRLINES", "TK", "717",
+                hubIatas = setOf("IST"), hubCountryCodes = setOf("TR"), primaryHubLabel = "IST",
+                servedRegions = WorldRegion.entries.toSet(),
+                maxDirectRangeKm = 12200.0,
+                priceFactor = 1.02, connectExtraHrs = 3.9, dep = "07:05", arr = "17:20", nextDay = 0,
+                aircraft = "B787-9", shortHaulAircraft = "A321neo", seats = 6,
+            ),
+            CarrierNetwork(
+                "KLM", "KL", "872",
+                hubIatas = setOf("AMS"), hubCountryCodes = setOf("NL"), primaryHubLabel = "AMS",
+                servedRegions = setOf(WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.SOUTH_AMERICA, WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.EAST_ASIA, WorldRegion.SE_ASIA, WorldRegion.AFRICA),
+                maxDirectRangeKm = 11800.0,
+                priceFactor = 1.09, connectExtraHrs = 3.8, dep = "01:45", arr = "12:05", nextDay = 0,
+                aircraft = "B787-9", shortHaulAircraft = "B737-800", seats = 6,
+            ),
+            CarrierNetwork(
+                "AIR FRANCE", "AF", "191",
+                hubIatas = setOf("CDG"), hubCountryCodes = setOf("FR"), primaryHubLabel = "CDG",
+                servedRegions = setOf(WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.SOUTH_AMERICA, WorldRegion.INDIA, WorldRegion.MIDDLE_EAST, WorldRegion.EAST_ASIA, WorldRegion.SE_ASIA, WorldRegion.AFRICA),
+                maxDirectRangeKm = 12200.0,
+                priceFactor = 1.13, connectExtraHrs = 4.1, dep = "02:55", arr = "13:35", nextDay = 0,
+                aircraft = "B777-200", shortHaulAircraft = "A220-300", seats = 5,
+            ),
+            CarrierNetwork(
+                "SWISS", "LX", "155",
+                hubIatas = setOf("ZRH"), hubCountryCodes = setOf("CH"), primaryHubLabel = "ZRH",
+                servedRegions = setOf(WorldRegion.EUROPE, WorldRegion.NORTH_AMERICA, WorldRegion.SOUTH_AMERICA, WorldRegion.INDIA, WorldRegion.EAST_ASIA, WorldRegion.SE_ASIA, WorldRegion.AFRICA),
+                maxDirectRangeKm = 11800.0,
+                priceFactor = 1.16, connectExtraHrs = 3.7, dep = "03:20", arr = "13:15", nextDay = 0,
+                aircraft = "A330-300", shortHaulAircraft = "A220-300", seats = 3,
+            ),
+            CarrierNetwork(
+                "CATHAY PACIFIC", "CX", "632",
+                hubIatas = setOf("HKG"), hubCountryCodes = setOf("HK"), primaryHubLabel = "HKG",
+                servedRegions = setOf(WorldRegion.INDIA, WorldRegion.SE_ASIA, WorldRegion.EAST_ASIA, WorldRegion.OCEANIA, WorldRegion.NORTH_AMERICA, WorldRegion.EUROPE),
+                maxDirectRangeKm = 13500.0,
+                priceFactor = 1.21, connectExtraHrs = 4.5, dep = "19:50", arr = "14:40", nextDay = 1,
+                aircraft = "A350-1000", shortHaulAircraft = "A330-300", seats = 9,
+            ),
+            CarrierNetwork(
+                "QANTAS", "QF", "002",
+                hubIatas = setOf("SYD", "MEL"), hubCountryCodes = setOf("AU"), primaryHubLabel = "SYD",
+                servedRegions = setOf(WorldRegion.OCEANIA, WorldRegion.SE_ASIA, WorldRegion.EAST_ASIA, WorldRegion.NORTH_AMERICA, WorldRegion.EUROPE, WorldRegion.INDIA),
+                maxDirectRangeKm = 14500.0,
+                priceFactor = 1.19, connectExtraHrs = 4.2, dep = "19:35", arr = "06:10", nextDay = 1,
+                aircraft = "A380-800", shortHaulAircraft = "B737-800", seats = 4,
+            ),
+            CarrierNetwork(
+                "JAPAN AIRLINES", "JL", "005",
+                hubIatas = setOf("HND", "NRT"), hubCountryCodes = setOf("JP"), primaryHubLabel = "HND",
+                servedRegions = setOf(WorldRegion.EAST_ASIA, WorldRegion.SE_ASIA, WorldRegion.NORTH_AMERICA, WorldRegion.EUROPE, WorldRegion.OCEANIA, WorldRegion.INDIA),
+                maxDirectRangeKm = 13200.0,
+                priceFactor = 1.17, connectExtraHrs = 4.4, dep = "11:05", arr = "10:40", nextDay = 1,
+                aircraft = "A350-1000", shortHaulAircraft = "B737-800", seats = 5,
+            ),
+            CarrierNetwork(
+                "AMERICAN AIRLINES", "AA", "100",
+                hubIatas = setOf("JFK", "LAX", "ORD", "DFW", "MIA"), hubCountryCodes = setOf("US"), primaryHubLabel = "JFK",
+                servedRegions = setOf(WorldRegion.NORTH_AMERICA, WorldRegion.SOUTH_AMERICA, WorldRegion.EUROPE, WorldRegion.EAST_ASIA, WorldRegion.INDIA),
+                maxDirectRangeKm = 13200.0,
+                priceFactor = 1.12, connectExtraHrs = 3.9, dep = "18:20", arr = "06:35", nextDay = 1,
+                aircraft = "B777-300ER", shortHaulAircraft = "A321", seats = 6,
+            ),
         )
 
-        return carriers.map { c ->
-            val totalMins = ((baseHours + c.extraHrs) * 60.0).roundToInt().coerceAtLeast(80)
+        // Strict eligibility: carrier must realistically serve BOTH origin and destination regions
+        val eligible = networks.filter { c ->
+            origRegion in c.servedRegions && destRegion in c.servedRegions
+        }
+
+        // Known curated non-hub direct routes (e.g. BA/VS/AI on MAA ↔ LHR)
+        val isIndiaUkPair = (origin.countryCode == "IN" && destination.countryCode == "GB") ||
+            (origin.countryCode == "GB" && destination.countryCode == "IN")
+
+        return eligible.map { c ->
+            val touchesCarrierHub = origin.iata in c.hubIatas || destination.iata in c.hubIatas
+            val touchesCarrierCountry = origin.countryCode in c.hubCountryCodes || destination.countryCode in c.hubCountryCodes
+            val withinRange = km <= c.maxDirectRangeKm
+
+            val canFlyDirect = bothCurated && withinRange && when {
+                isDomesticIndia && (c.code == "AI" || c.code == "6E") -> true
+                c.code == "6E" -> touchesCarrierCountry && km <= 4200.0
+                isIndiaUkPair && (c.code == "BA" || c.code == "AI") -> true
+                else -> touchesCarrierHub
+            }
+
+            // Determine honest stop count
+            val stopsCount = when {
+                canFlyDirect -> 0
+                km > 14500.0 || !bothCurated -> 2
+                else -> 1
+            }
+
+            val extraHrs = when (stopsCount) {
+                0 -> 0.0
+                1 -> c.connectExtraHrs
+                else -> c.connectExtraHrs + 3.4
+            }
+            val stopsLabel = when (stopsCount) {
+                0 -> "Direct"
+                1 -> "1 Stop • ${c.primaryHubLabel}"
+                else -> "2 Stops • via ${c.primaryHubLabel}"
+            }
+
+            val totalMins = ((baseHours + extraHrs) * 60.0).roundToInt().coerceAtLeast(65)
             val h = totalMins / 60
             val m = (totalMins % 60 / 5) * 5
-            val rawFare = (((baseFare * c.priceFactor) + dayDelta * mult) / 100.0).roundToInt() * 100
+            val rawFare = (((baseFare * c.priceFactor) + (if (stopsCount == 2) 12000.0 * mult else 0.0) + dayDelta * mult) / 100.0).roundToInt() * 100
             val finalFare = if (isDefault && c.code == "AI" && selectedDayOffset == 6 && cabinClass == CabinClass.ECONOMY) {
                 42500
             } else {
-                rawFare.coerceAtLeast(5400)
+                rawFare.coerceAtLeast(3800)
             }
+
             FlightOffer(
                 id = "${c.code}${c.num}_${origin.iata}_${destination.iata}",
                 airlineName = c.name,
@@ -139,17 +340,17 @@ object MockFlightData {
                 destinationIata = destination.iata,
                 departTime = c.dep,
                 arrivalTime = c.arr,
-                nextDayOffset = c.nextDay,
+                nextDayOffset = if (stopsCount == 2 && c.nextDay == 0) 1 else c.nextDay,
                 durationText = "${h}h ${m.toString().padStart(2, '0')}m",
                 durationMinutes = totalMins,
-                stopsText = if (c.direct) "Direct" else "1 Stop • ${c.hub}",
-                isDirect = c.direct,
+                stopsText = stopsLabel,
+                isDirect = stopsCount == 0,
                 priceInr = finalFare,
-                aircraft = c.aircraft,
-                badgeText = c.badge,
+                aircraft = if (km < 3800.0) c.shortHaulAircraft else c.aircraft,
+                badgeText = if (stopsCount == 0) "DIRECT" else null,
                 seatsLeft = c.seats,
             )
-        }
+        }.sortedWith(compareByDescending<FlightOffer> { it.isDirect }.thenBy { it.priceInr })
     }
 
     fun initialLiveFlights(): List<LiveFlight> {
