@@ -230,6 +230,17 @@ data class AlertPreferences(
     val currencyCode: String = "INR",
 )
 
+@Immutable
+data class InAppPushBanner(
+    val id: String,
+    val kind: AlertKind,
+    val title: String,
+    val body: String,
+    val actionLabel: String = "VIEW",
+    val actionUrl: String? = null,
+    val targetTab: AppTab? = null,
+)
+
 enum class GitHubSyncState {
     IDLE,
     CHECKING,

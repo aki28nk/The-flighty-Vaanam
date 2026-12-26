@@ -53,13 +53,26 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk "VaanamGo-${{ steps.version.outputs.tag }}.apk"
 
+      - name: Prepare release notes from CHANGELOG.md
+        id: notes
+        run: |
+          {
+            echo "body<<EOF"
+            echo "Automated build of **VaanamGo : Sky Tracker** from commit \`${{ github.sha }}\`."
+            echo ""
+            if [ -f CHANGELOG.md ]; then
+              cat CHANGELOG.md
+            fi
+            echo ""
+            echo "Open the app → Settings / Alerts → App Update & Sync to verify version status."
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: VaanamGo ${{ steps.version.outputs.tag }}
-          body: |
-            Automated build of **VaanamGo : Sky Tracker** from commit `${{ github.sha }}`.
-            Open the app → Alerts → GitHub Release Sync to verify version status.
+          body: ${{ steps.notes.outputs.body }}
           files: VaanamGo-${{ steps.version.outputs.tag }}.apk
           generate_release_notes: true

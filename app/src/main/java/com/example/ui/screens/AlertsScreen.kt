@@ -128,6 +128,7 @@ fun AlertsScreen(
     onNotificationPermissionResult: (Boolean) -> Unit,
     onLocationPermissionResult: (Boolean) -> Unit,
     onCheckGitHubSync: () -> Unit,
+    onTestUpdatePush: () -> Unit,
     onUpdatePreferences: ((AlertPreferences) -> AlertPreferences) -> Unit,
     onStatusToast: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -268,6 +269,62 @@ fun AlertsScreen(
                         ) {
                             Text(
                                 text = "ALLOW",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmoledBlack,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Prominent Top App Update Card when a newer GitHub Release exists
+        if (state.gitHubSync.state == GitHubSyncState.UPDATE_AVAILABLE) {
+            item {
+                val sync = state.gitHubSync
+                TactileCard(
+                    backgroundColor = SurfaceElevated,
+                    borderColor = StatusPositive.copy(alpha = 0.7f),
+                    cornerRadius = 20.dp,
+                    onClick = {
+                        haptics.confirm()
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sync.releaseUrl)))
+                        }
+                    },
+                    modifier = Modifier.testTag("alerts_top_app_update_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StatusPositive.copy(alpha = 0.14f))
+                                    .border(1.dp, StatusPositive.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = StatusPositive, modifier = Modifier.size(20.dp))
+                            }
+                            Column {
+                                Text("App Update Ready • ${sync.latestTag ?: "New Build"}", style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp), color = CrispWhite)
+                                Text("Installed v${sync.installedVersion} → Tap to download APK", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = SilverSecondary)
+                            }
+                        }
+                        Surface(shape = RoundedCornerShape(50), color = CrispWhite) {
+                            Text(
+                                text = "UPDATE",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -871,7 +928,7 @@ fun AlertsScreen(
                                     Icon(Icons.Rounded.Sync, contentDescription = null, tint = CrispWhite, modifier = Modifier.size(16.dp))
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("CHECK SYNC", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                                Text("CHECK UPDATES", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
                             }
                         }
                         Surface(
@@ -896,8 +953,38 @@ fun AlertsScreen(
                             ) {
                                 Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = AmoledBlack, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("RELEASES", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AmoledBlack)
+                                Text(
+                                    text = if (sync.state == GitHubSyncState.UPDATE_AVAILABLE) "UPDATE APP" else "RELEASES",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmoledBlack,
+                                )
                             }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurfaceSubtle,
+                        border = BorderStroke(1.dp, BorderHairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.confirm()
+                                onTestUpdatePush()
+                            }
+                            .testTag("alerts_test_update_push_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "TEST APP UPDATE NOTIFICATION",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPositive,
+                            )
                         }
                     }
                 }

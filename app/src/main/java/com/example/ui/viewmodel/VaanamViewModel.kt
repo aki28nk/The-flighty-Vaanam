@@ -28,6 +28,7 @@ import com.example.data.model.FlightOffer
 import com.example.data.model.FlightSortOption
 import com.example.data.model.GitHubSyncState
 import com.example.data.model.GitHubSyncStatus
+import com.example.data.model.InAppPushBanner
 import com.example.data.model.LiveFlight
 import com.example.data.model.LocationState
 import com.example.data.model.MapLayerMode
@@ -49,6 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -94,6 +96,7 @@ data class VaanamUiState(
     val showCurrencyConverter: Boolean = false,
     val showAirportPickerForOrigin: Boolean? = null,
     val statusMessage: String? = null,
+    val inAppPushBanner: InAppPushBanner? = null,
     val isRouteSearching: Boolean = false,
     val dateValidationHint: String? = null,
     val lastLiveTickTime: String = "LIVE",
@@ -184,7 +187,14 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
         }
         loadInitialData()
         syncLiveExchangeRates()
-        checkGitHubReleaseSync(manualTrigger = false)
+        viewModelScope.launch {
+            // Await persisted preferences and last notified tag before checking GitHub Releases
+            lastNotifiedReleaseTag = runCatching { preferencesStore.lastNotifiedReleaseTagFlow.first() }.getOrNull()
+            val prefs = runCatching { preferencesStore.preferencesFlow.first() }.getOrNull()
+            if (prefs?.autoCheckUpdates != false) {
+                checkGitHubReleaseSync(manualTrigger = false)
+            }
+        }
         startAutoUpdatePollTicker()
         startSmoothRealTimeFlightTicker()
         startLiveAlertsFeedTicker()
@@ -285,12 +295,86 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun dismissInAppPushBanner() {
+        _uiState.update { it.copy(inAppPushBanner = null) }
+    }
+
+    private fun showInAppBanner(
+        kind: AlertKind,
+        title: String,
+        body: String,
+        actionLabel: String = "VIEW",
+        actionUrl: String? = null,
+        targetTab: AppTab? = AppTab.ALERTS,
+    ) {
+        _uiState.update {
+            it.copy(
+                inAppPushBanner = InAppPushBanner(
+                    id = "push_${System.currentTimeMillis()}",
+                    kind = kind,
+                    title = title,
+                    body = body,
+                    actionLabel = actionLabel,
+                    actionUrl = actionUrl,
+                    targetTab = targetTab,
+                )
+            )
+        }
+    }
+
+    fun triggerTestAppUpdateNotification() {
+        val ctx = getApplication<Application>().applicationContext
+        val sync = _uiState.value.gitHubSync
+        val displayTag = sync.latestTag ?: "v${sync.installedVersion}.1"
+        val releaseUrl = sync.releaseUrl
+        val notes = "New VaanamGo build ready on GitHub Releases. Tap to open and install."
+
+        val posted = VaanamNotificationHelper.postAppUpdateNotification(
+            context = ctx,
+            tag = displayTag,
+            releaseNotes = notes,
+            releaseUrl = releaseUrl,
+        )
+        val alertId = "upd_test_${System.currentTimeMillis()}"
+        val updateAlert = FlightAlert(
+            id = alertId,
+            kind = AlertKind.APP_UPDATE,
+            routeTitle = "APP UPDATE • $displayTag",
+            headline = "VaanamGo Update Available ($displayTag)",
+            detail = notes,
+            timeAgo = "LIVE • Just now",
+            badgeValue = "UPDATE",
+            originIata = "GIT",
+            destinationIata = "APP",
+            isUnread = true,
+        )
+        _uiState.update {
+            it.copy(
+                alerts = (listOf(updateAlert) + it.alerts).take(16),
+                hasNotificationPermission = VaanamNotificationHelper.hasNotificationPermission(ctx),
+            )
+        }
+        showInAppBanner(
+            kind = AlertKind.APP_UPDATE,
+            title = "Update Available • $displayTag",
+            body = if (posted) "Push sent & ready on GitHub Releases." else "Tap ALLOW in Alerts for shade push; tap UPDATE to open Releases.",
+            actionLabel = "UPDATE",
+            actionUrl = releaseUrl,
+            targetTab = AppTab.ALERTS,
+        )
+    }
+
     fun checkGitHubReleaseSync(manualTrigger: Boolean = false) {
         viewModelScope.launch {
             val ctx = getApplication<Application>().applicationContext
             _uiState.update { it.copy(gitHubSync = it.gitHubSync.copy(state = GitHubSyncState.CHECKING)) }
             val result = GitHubReleaseService.checkLatestRelease()
-            _uiState.update { it.copy(gitHubSync = result) }
+            _uiState.update {
+                it.copy(
+                    gitHubSync = result,
+                    hasNotificationPermission = VaanamNotificationHelper.hasNotificationPermission(ctx),
+                )
+            }
 
             val prefs = _uiState.value.preferences
             when (result.state) {
@@ -298,11 +382,12 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                     val tag = result.latestTag ?: "New Build"
                     val isNewTag = tag != lastNotifiedReleaseTag
                     if ((isNewTag && prefs.autoCheckUpdates) || manualTrigger) {
+                        val notes = result.releaseNotes ?: "Tap to open GitHub Releases and download the latest APK."
                         if (prefs.systemNotificationsEnabled) {
                             VaanamNotificationHelper.postAppUpdateNotification(
                                 context = ctx,
                                 tag = tag,
-                                releaseNotes = result.releaseNotes ?: "Tap to download the latest APK.",
+                                releaseNotes = notes,
                                 releaseUrl = result.releaseUrl,
                             )
                         }
@@ -311,9 +396,9 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                             val updateAlert = FlightAlert(
                                 id = alertId,
                                 kind = AlertKind.APP_UPDATE,
-                                routeTitle = "GITHUB • $tag",
+                                routeTitle = "APP UPDATE • $tag",
                                 headline = "App Update Available ($tag)",
-                                detail = result.releaseNotes ?: "Tap to open GitHub Releases and download the latest APK.",
+                                detail = notes,
                                 timeAgo = result.lastCheckedLabel,
                                 badgeValue = "UPDATE",
                                 originIata = "GIT",
@@ -324,25 +409,36 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                                 it.copy(alerts = (listOf(updateAlert) + it.alerts).take(16))
                             }
                         }
+                        showInAppBanner(
+                            kind = AlertKind.APP_UPDATE,
+                            title = "VaanamGo Update • $tag",
+                            body = notes,
+                            actionLabel = "UPDATE",
+                            actionUrl = result.releaseUrl,
+                            targetTab = AppTab.ALERTS,
+                        )
                         lastNotifiedReleaseTag = tag
                         preferencesStore.setLastNotifiedReleaseTag(tag)
-                        if (manualTrigger) {
-                            postMessage("Update $tag ready on GitHub!")
-                        }
                     }
                 }
                 GitHubSyncState.SYNCED -> {
                     if (manualTrigger) {
                         val tag = result.latestTag ?: "v${result.installedVersion}"
-                        postMessage("Synced • $tag up to date")
                         if (prefs.systemNotificationsEnabled) {
                             VaanamNotificationHelper.postSyncConfirmedNotification(ctx, tag)
                         }
+                        showInAppBanner(
+                            kind = AlertKind.APP_UPDATE,
+                            title = "GitHub Synced • $tag",
+                            body = "You are on the latest version. Auto-update push is active.",
+                            actionLabel = "OK",
+                            targetTab = AppTab.ALERTS,
+                        )
                     }
                 }
                 GitHubSyncState.NO_RELEASES -> {
                     if (manualTrigger) {
-                        postMessage("Push to GitHub to publish first release")
+                        postMessage("No release published yet on GitHub")
                     }
                 }
                 GitHubSyncState.OFFLINE -> {
@@ -573,6 +669,13 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                         routeTag = targetPlan.travelDateLabel ?: "Flexible",
                     )
                 }
+                showInAppBanner(
+                    kind = AlertKind.SHORTER_FLIGHT,
+                    title = "Faster Flight • ${targetPlan.originIata} → ${targetPlan.destinationIata}",
+                    body = headline,
+                    actionLabel = "VIEW",
+                    targetTab = AppTab.ALERTS,
+                )
             } else if (targetPlan.notifyOnPriceDrop && prefs.pushPriceDrops) {
                 val dropPct = listOf(6, 9, 12, 15).random()
                 val droppedFareInr = ((targetPlan.targetPriceInr * (100 - dropPct)) / 100 / 100 * 100).coerceAtLeast(3200)
@@ -610,6 +713,13 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                         routeTag = targetPlan.travelDateLabel ?: "Flexible",
                     )
                 }
+                showInAppBanner(
+                    kind = AlertKind.PRICE_DROP,
+                    title = "Price Drop (-$dropPct%) • ${targetPlan.originIata} → ${targetPlan.destinationIata}",
+                    body = headline,
+                    actionLabel = "DEAL",
+                    targetTab = AppTab.PRICES,
+                )
             }
             pushWidgetsSnapshot()
             return

@@ -531,8 +531,10 @@ fun SettingsBottomSheet(
     dataSourceStatus: DataSourceStatus,
     onOpenCurrencyPicker: () -> Unit,
     onCheckGitHubSync: () -> Unit,
+    onTestUpdatePush: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val syncDotColor = when (gitHubSync.state) {
         GitHubSyncState.SYNCED -> StatusPositive
         GitHubSyncState.UPDATE_AVAILABLE -> StatusWarning
@@ -609,9 +611,13 @@ fun SettingsBottomSheet(
                 }
             }
 
-            // GitHub Release Sync card
-            TactileCard(backgroundColor = SurfaceElevated, cornerRadius = 16.dp, onClick = onCheckGitHubSync) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Dedicated App Update & GitHub Release Sync card
+            TactileCard(
+                backgroundColor = SurfaceElevated,
+                borderColor = if (gitHubSync.state == GitHubSyncState.UPDATE_AVAILABLE) StatusPositive.copy(alpha = 0.65f) else BorderStrong,
+                cornerRadius = 18.dp,
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -620,7 +626,7 @@ fun SettingsBottomSheet(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(syncDotColor))
                             Text(
-                                text = "GITHUB RELEASE SYNC",
+                                text = "APP UPDATE & SYNC",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -628,25 +634,108 @@ fun SettingsBottomSheet(
                                 color = CrispWhite,
                             )
                         }
-                        Text(
-                            text = gitHubSync.state.name.replace('_', ' '),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = syncDotColor,
+                        StatusPill(
+                            text = when (gitHubSync.state) {
+                                GitHubSyncState.UPDATE_AVAILABLE -> "UPDATE READY"
+                                GitHubSyncState.SYNCED -> "UP TO DATE"
+                                GitHubSyncState.CHECKING -> "CHECKING..."
+                                GitHubSyncState.NO_RELEASES -> "NO RELEASE"
+                                GitHubSyncState.OFFLINE -> "OFFLINE"
+                                GitHubSyncState.IDLE -> "READY"
+                            },
+                            accentColor = syncDotColor,
                         )
                     }
                     Text(
                         text = "${gitHubSync.repoSlug} • Installed v${gitHubSync.installedVersion}" +
-                            (gitHubSync.latestTag?.let { " • Latest $it" } ?: ""),
+                            (gitHubSync.latestTag?.let { " → Latest $it" } ?: ""),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = SilverSecondary,
                     )
                     Text(
-                        text = "${gitHubSync.lastCheckedLabel} • Tap to check now",
+                        text = "${gitHubSync.lastCheckedLabel}" + (gitHubSync.releaseNotes?.let { " • $it" } ?: ""),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
                         color = TextTertiary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurfaceMatte,
+                            border = BorderStroke(1.dp, BorderStrong),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onCheckGitHubSync)
+                                .testTag("settings_check_updates_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (gitHubSync.state == GitHubSyncState.CHECKING) "CHECKING..." else "CHECK UPDATES",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CrispWhite,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = CrispWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(gitHubSync.releaseUrl),
+                                            )
+                                        )
+                                    }
+                                }
+                                .testTag("settings_download_update_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (gitHubSync.state == GitHubSyncState.UPDATE_AVAILABLE) "UPDATE APP" else "RELEASES",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmoledBlack,
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurfaceSubtle,
+                        border = BorderStroke(1.dp, BorderHairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onTestUpdatePush)
+                            .testTag("settings_test_update_push_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "SEND TEST UPDATE NOTIFICATION",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPositive,
+                            )
+                        }
+                    }
                 }
             }
 

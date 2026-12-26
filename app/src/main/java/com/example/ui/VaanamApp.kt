@@ -39,6 +39,7 @@ import com.example.ui.components.CurrencyConverterSheet
 import com.example.ui.components.CurrencyPickerSheet
 import com.example.ui.components.FlightOfferDetailSheet
 import com.example.ui.components.FloatingGlassNavBar
+import com.example.ui.components.InAppNotificationBanner
 import com.example.ui.components.SettingsBottomSheet
 import com.example.ui.components.TravelPlanAlertSheet
 import com.example.ui.screens.AlertsScreen
@@ -79,6 +80,15 @@ fun VaanamApp(
             viewModel.consumeStatusMessage()
         }
     }
+
+    LaunchedEffect(state.inAppPushBanner?.id) {
+        if (state.inAppPushBanner != null) {
+            delay(4800L)
+            viewModel.dismissInAppPushBanner()
+        }
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Box(
         modifier = Modifier
@@ -162,15 +172,51 @@ fun VaanamApp(
                     onNotificationPermissionResult = viewModel::onNotificationPermissionChanged,
                     onLocationPermissionResult = viewModel::onLocationPermissionResult,
                     onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
+                    onTestUpdatePush = viewModel::triggerTestAppUpdateNotification,
                     onUpdatePreferences = viewModel::updatePreferences,
                     onStatusToast = viewModel::showToast,
                 )
             }
         }
 
+        // Heads-up In-App Push Notification Banner (App Updates, Price Drops, Faster Flights)
+        AnimatedVisibility(
+            visible = state.inAppPushBanner != null && !state.showLaunchScreen,
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .widthIn(max = 560.dp)
+                .padding(top = 12.dp, start = 14.dp, end = 14.dp),
+        ) {
+            state.inAppPushBanner?.let { banner ->
+                InAppNotificationBanner(
+                    banner = banner,
+                    onActionClick = {
+                        viewModel.dismissInAppPushBanner()
+                        val url = banner.actionUrl
+                        if (url != null) {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url),
+                                    )
+                                )
+                            }
+                        } else if (banner.targetTab != null) {
+                            viewModel.selectTab(banner.targetTab)
+                        }
+                    },
+                    onDismiss = viewModel::dismissInAppPushBanner,
+                )
+            }
+        }
+
         // Ephemeral top status feedback pill
         AnimatedVisibility(
-            visible = state.statusMessage != null && !state.showLaunchScreen,
+            visible = state.statusMessage != null && state.inAppPushBanner == null && !state.showLaunchScreen,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
             modifier = Modifier
@@ -286,6 +332,7 @@ fun VaanamApp(
                 viewModel.setShowCurrencyConverter(true)
             },
             onCheckGitHubSync = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
+            onTestUpdatePush = viewModel::triggerTestAppUpdateNotification,
             onDismiss = { viewModel.setShowSettingsSheet(false) },
         )
     }

@@ -209,11 +209,63 @@ fun SearchScreen(
                     },
                     modifier = Modifier.testTag("settings_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = stringResource(R.string.cd_settings),
-                        tint = SilverSecondary,
-                        modifier = Modifier.size(22.dp),
+                    Box {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                            tint = SilverSecondary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        if (state.gitHubSync.state == com.example.data.model.GitHubSyncState.UPDATE_AVAILABLE) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(StatusPositive),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Visible App Update banner directly on Home when a newer GitHub Release exists
+        if (state.gitHubSync.state == com.example.data.model.GitHubSyncState.UPDATE_AVAILABLE) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceMatte,
+                border = BorderStroke(1.dp, StatusPositive.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        haptics.tap()
+                        onOpenSettings()
+                    }
+                    .testTag("home_app_update_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusPositive))
+                        Text(
+                            text = "UPDATE AVAILABLE • ${state.gitHubSync.latestTag ?: "NEW BUILD"}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CrispWhite,
+                        )
+                    }
+                    Text(
+                        text = "UPDATE →",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusPositive,
                     )
                 }
             }
