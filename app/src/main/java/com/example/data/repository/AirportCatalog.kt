@@ -142,11 +142,14 @@ object AirportCatalog {
         a("SCL", "Arturo Merino Benitez", "Santiago", "Chile", "CL", -33.3930, -70.7858),
         a("BOG", "El Dorado Intl", "Bogota", "Colombia", "CO", 4.7016, -74.1469),
         a("LIM", "Jorge Chavez Intl", "Lima", "Peru", "PE", -12.0219, -77.1143),
+        // Polar & Sub-Antarctic Gateways
+        a("USH", "Malvinas Argentinas Intl", "Ushuaia", "Argentina", "AR", -54.8433, -68.2958, listOf("patagonia", "antarctica gateway")),
+        a("PUQ", "Presidente Carlos Ibanez Intl", "Punta Arenas", "Chile", "CL", -53.0026, -70.8546, listOf("patagonia", "antarctica gateway")),
+        a("TNM", "Teniente Marsh (Expedition)", "Antarctica", "Antarctica", "AQ", -62.1908, -58.9867, listOf("antarctica", "south pole", "king george island", "expedition", "polar")),
     )
 
-    // Territories with no scheduled commercial passenger airports (never synthesize fake airports for these)
+    // Uninhabited/no-strip territories (never synthesize fake airports for these)
     private val nonCommercialIsoCodes = setOf(
-        "AQ", // Antarctica
         "BV", // Bouvet Island
         "HM", // Heard Island & McDonald Islands
         "GS", // South Georgia & South Sandwich Islands
@@ -157,9 +160,14 @@ object AirportCatalog {
         "PN", // Pitcairn Islands
     )
 
+    private val expeditionIataSet: Set<String> = setOf("TNM")
+
     private val curatedIataSet: Set<String> by lazy { curatedAirports.map { it.iata }.toSet() }
 
     fun isCuratedAirport(iata: String): Boolean = iata in curatedIataSet
+
+    fun isExpeditionDestination(airport: Airport): Boolean =
+        airport.iata in expeditionIataSet || airport.countryCode.equals("AQ", ignoreCase = true)
 
     fun isNonCommercialRegion(countryCode: String): Boolean =
         countryCode.uppercase(Locale.US) in nonCommercialIsoCodes
@@ -168,8 +176,6 @@ object AirportCatalog {
         val q = rawQuery.trim().lowercase(Locale.US)
         if (q.isEmpty()) return null
         return when {
-            "antarct" in q || q == "aq" ->
-                "No scheduled commercial passenger airport in Antarctica. Pick a gateway city such as Buenos Aires (EZE) or Santiago (SCL) instead."
             "vatican" in q || q == "va" ->
                 "Vatican City has no commercial airport. Search Rome (FCO) instead."
             "bouvet" in q || "heard" in q || "south georgia" in q || "pitcairn" in q ->

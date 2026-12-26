@@ -68,7 +68,9 @@ import com.example.data.model.CurrencyOption
 import com.example.data.model.FarePoint
 import com.example.data.model.FlightOffer
 import com.example.data.model.FlightSortOption
+import com.example.data.repository.AirportCatalog
 import com.example.ui.components.AirlineLogoBadge
+import com.example.ui.components.AutoTripPlanCard
 import com.example.ui.components.MonochromeDivider
 import com.example.ui.components.SectionHeaderLabel
 import com.example.ui.components.StatusPill
@@ -379,21 +381,16 @@ fun PricesScreen(
             }
         }
 
-        // Honest indicator when no direct flights operate on this route
-        if (state.offers.isNotEmpty() && state.offers.none { it.isDirect }) {
+        // Automatic step-by-step trip plan card for the selected route
+        val planOffer = displayedOffers.firstOrNull() ?: state.offers.firstOrNull()
+        val isExpeditionRoute = AirportCatalog.isExpeditionDestination(state.searchQuery.origin) ||
+            AirportCatalog.isExpeditionDestination(state.searchQuery.destination)
+        if (planOffer != null && planOffer.legs.isNotEmpty()) {
             item {
-                TactileCard(
-                    backgroundColor = SurfaceElevated,
-                    borderColor = BorderStrong,
-                    cornerRadius = 14.dp,
-                ) {
-                    Text(
-                        text = "No direct flights on this route • Showing realistic 1–2 stop hub connections.",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                        color = SilverSecondary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
-                }
+                AutoTripPlanCard(
+                    offer = planOffer,
+                    isExpeditionRoute = isExpeditionRoute,
+                )
             }
         }
 
@@ -635,6 +632,19 @@ private fun AirlineOfferCard(
                             text = "• ${offer.stopsText} • ${offer.durationText}",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                             color = if (offer.isDirect) StatusPositive.copy(alpha = 0.9f) else SilverSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!offer.isDirect && offer.stopPathLabel.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = offer.stopPathLabel,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.4.sp,
+                            color = CrispWhite.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

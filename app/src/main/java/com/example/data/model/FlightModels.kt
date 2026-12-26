@@ -89,6 +89,17 @@ data class FarePoint(
 )
 
 @Immutable
+data class TripLeg(
+    val fromIata: String,
+    val toIata: String,
+    val label: String,
+    val carrierOrMode: String,
+    val durationText: String,
+    val layoverText: String? = null,
+    val isExpeditionOrCharter: Boolean = false,
+)
+
+@Immutable
 data class FlightOffer(
     val id: String,
     val airlineName: String,
@@ -102,6 +113,8 @@ data class FlightOffer(
     val durationText: String,
     val durationMinutes: Int = 600,
     val stopsText: String,
+    val stopPathLabel: String = "",
+    val legs: List<TripLeg> = emptyList(),
     val isDirect: Boolean,
     val priceInr: Int,
     val aircraft: String,
@@ -255,7 +268,7 @@ enum class GitHubSyncState {
 data class GitHubSyncStatus(
     val state: GitHubSyncState = GitHubSyncState.IDLE,
     val repoSlug: String = "aki28nk/The-flighty-Vaanam",
-    val installedVersion: String = "1.0",
+    val installedVersion: String = "1.0.7",
     val latestTag: String? = null,
     val releaseNotes: String? = null,
     val fullReleaseNotes: String? = null,

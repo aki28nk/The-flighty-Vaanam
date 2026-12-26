@@ -97,8 +97,16 @@ object BookingHandoffHelper {
     }
 
     fun buildBookingPartners(offer: FlightOffer, query: SearchQuery): List<BookingPartner> {
-        val origin = offer.originIata.uppercase(Locale.US)
-        val dest = offer.destinationIata.uppercase(Locale.US)
+        val rawOrigin = offer.originIata.uppercase(Locale.US)
+        val rawDest = offer.destinationIata.uppercase(Locale.US)
+        val isAntarcticaOrigin = rawOrigin == "TNM"
+        val isAntarcticaDest = rawDest == "TNM"
+        val gatewayIata = if (offer.stopPathLabel.contains("PUQ")) "PUQ" else "USH"
+        val origin = if (isAntarcticaOrigin) gatewayIata else rawOrigin
+        val dest = if (isAntarcticaDest) gatewayIata else rawDest
+        val gatewayNote = if (isAntarcticaDest || isAntarcticaOrigin) {
+            "Books commercial leg via $gatewayIata gateway"
+        } else null
         val departDay = query.departEpochDay ?: fallbackDepartEpochDay()
         val isRoundTrip = query.tripType == TripType.ROUND_TRIP
         val returnDay = if (isRoundTrip) (query.returnEpochDay ?: (departDay + 7L)) else null
@@ -150,35 +158,37 @@ object BookingHandoffHelper {
 
         val officialUrl = airlineHomepage(offer.airlineCode, offer.airlineName)
 
+        val gatewaySuffix = gatewayNote?.let { " • $it" } ?: ""
+
         return listOf(
             BookingPartner(
                 id = "google_flights",
                 name = "Google Flights",
-                subtitle = "Pre-filled route, dates & cabin",
+                subtitle = "Pre-filled route, dates & cabin$gatewaySuffix",
                 url = googleUrl,
             ),
             BookingPartner(
                 id = "skyscanner",
                 name = "Skyscanner",
-                subtitle = "Compare fares across airlines",
+                subtitle = "Compare fares across airlines$gatewaySuffix",
                 url = skyUrl,
             ),
             BookingPartner(
                 id = "makemytrip",
                 name = "MakeMyTrip",
-                subtitle = "Pre-filled itinerary & passengers",
+                subtitle = "Pre-filled itinerary & passengers$gatewaySuffix",
                 url = mmtUrl,
             ),
             BookingPartner(
                 id = "kayak",
                 name = "Kayak",
-                subtitle = "Global multi-airline search",
+                subtitle = "Global multi-airline search$gatewaySuffix",
                 url = kayakUrl,
             ),
             BookingPartner(
                 id = "airline_direct",
                 name = "${offer.airlineName} Direct",
-                subtitle = "Book directly on official site",
+                subtitle = if (gatewayNote != null) "Commercial leg via $gatewayIata on official site" else "Book directly on official site",
                 url = officialUrl,
             ),
         )
@@ -204,8 +214,17 @@ object BookingHandoffHelper {
         val retText = if (query.tripType == TripType.ROUND_TRIP) {
             query.returnFullLabel ?: query.returnDateLabel
         } else null
+        val isPolar = offer.originIata.equals("TNM", ignoreCase = true) ||
+            offer.destinationIata.equals("TNM", ignoreCase = true)
+        val gatewayIata = if (offer.stopPathLabel.contains("PUQ")) "PUQ" else "USH"
         val summary = buildString {
             append("${offer.airlineName} ${offer.flightNumber} • ${offer.originIata} → ${offer.destinationIata}\n")
+            if (offer.stopPathLabel.isNotBlank()) {
+                append("Trip Plan: ${offer.stopPathLabel}\n")
+            }
+            if (isPolar) {
+                append("Note: No direct commercial flights to Antarctica. Final leg via $gatewayIata is expedition charter / polar ship.\n")
+            }
             append("Depart: $depText (${offer.departTime}) • Arrive: ${offer.arrivalTime} • ${offer.durationText} (${offer.stopsText})\n")
             if (retText != null) append("Return: $retText\n")
             append("Travelers: ${query.passengers} Adult${if (query.passengers > 1) "s" else ""} • ${query.cabinClass.label}\n")

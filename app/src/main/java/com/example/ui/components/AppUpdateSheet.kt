@@ -351,7 +351,7 @@ fun AppUpdateSheet(
                         .padding(top = 1.dp),
                 )
                 Text(
-                    text = "For Android security compliance, VaanamGo cannot silently auto-install APKs inside the app. Download starts directly from ${gitHubSync.repoSlug} so you can tap the finished APK to confirm installation.",
+                    text = "VaanamGo downloads directly from ${gitHubSync.repoSlug} for user-confirmed install. If Android reports a package conflict from an older build, uninstall the old app once first.",
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 11.sp,
                         lineHeight = 15.sp,

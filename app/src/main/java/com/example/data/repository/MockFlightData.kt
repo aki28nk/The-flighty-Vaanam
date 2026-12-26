@@ -8,6 +8,7 @@ import com.example.data.model.FarePoint
 import com.example.data.model.FlightAlert
 import com.example.data.model.FlightOffer
 import com.example.data.model.LiveFlight
+import com.example.data.model.TripLeg
 import com.example.data.model.WatchedRoute
 import com.example.util.FlightMath
 import kotlin.math.abs
@@ -100,6 +101,11 @@ object MockFlightData {
         selectedDayOffset: Int,
     ): List<FlightOffer> {
         if (origin.iata == destination.iata) return emptyList()
+        if (AirportCatalog.isExpeditionDestination(origin) ||
+            AirportCatalog.isExpeditionDestination(destination)
+        ) {
+            return buildExpeditionOffers(origin, destination, cabinClass, selectedDayOffset)
+        }
         if (AirportCatalog.isNonCommercialRegion(origin.countryCode) ||
             AirportCatalog.isNonCommercialRegion(destination.countryCode)
         ) {
@@ -331,6 +337,33 @@ object MockFlightData {
                 rawFare.coerceAtLeast(3800)
             }
 
+            val secondHub = if (stopsCount == 2) {
+                pickSecondaryHub(destRegion, c.primaryHubLabel, origin.iata, destination.iata)
+            } else null
+            val routeNodes = buildList {
+                add(origin.iata)
+                if (stopsCount >= 1 && c.primaryHubLabel != origin.iata && c.primaryHubLabel != destination.iata) {
+                    add(c.primaryHubLabel)
+                }
+                if (secondHub != null && secondHub != last() && secondHub != destination.iata) {
+                    add(secondHub)
+                }
+                if (last() != destination.iata) add(destination.iata)
+            }
+            val actualStops = (routeNodes.size - 2).coerceAtLeast(0)
+            val stopPath = routeNodes.joinToString(" → ")
+            val resolvedStopsLabel = when (actualStops) {
+                0 -> "Direct"
+                1 -> "1 Stop • ${routeNodes[1]}"
+                else -> "$actualStops Stops • ${routeNodes.subList(1, routeNodes.lastIndex).joinToString(" → ")}"
+            }
+            val legAircraft = if (km < 3800.0) c.shortHaulAircraft else c.aircraft
+            val legs = buildCommercialLegs(
+                nodes = routeNodes,
+                totalMins = totalMins,
+                airlineLabel = "${c.name} ${c.code} ${c.num} • $legAircraft",
+            )
+
             FlightOffer(
                 id = "${c.code}${c.num}_${origin.iata}_${destination.iata}",
                 airlineName = c.name,
@@ -340,17 +373,237 @@ object MockFlightData {
                 destinationIata = destination.iata,
                 departTime = c.dep,
                 arrivalTime = c.arr,
-                nextDayOffset = if (stopsCount == 2 && c.nextDay == 0) 1 else c.nextDay,
+                nextDayOffset = if (actualStops >= 2 && c.nextDay == 0) 1 else c.nextDay,
                 durationText = "${h}h ${m.toString().padStart(2, '0')}m",
                 durationMinutes = totalMins,
-                stopsText = stopsLabel,
-                isDirect = stopsCount == 0,
+                stopsText = resolvedStopsLabel,
+                stopPathLabel = stopPath,
+                legs = legs,
+                isDirect = actualStops == 0,
                 priceInr = finalFare,
-                aircraft = if (km < 3800.0) c.shortHaulAircraft else c.aircraft,
-                badgeText = if (stopsCount == 0) "DIRECT" else null,
+                aircraft = legAircraft,
+                badgeText = if (actualStops == 0) "DIRECT" else "AUTO PLAN",
                 seatsLeft = c.seats,
             )
         }.sortedWith(compareByDescending<FlightOffer> { it.isDirect }.thenBy { it.priceInr })
+    }
+
+    private fun pickSecondaryHub(
+        destRegion: WorldRegion,
+        primaryHub: String,
+        originIata: String,
+        destIata: String,
+    ): String? {
+        val candidate = when (destRegion) {
+            WorldRegion.SOUTH_AMERICA -> "EZE"
+            WorldRegion.NORTH_AMERICA -> "JFK"
+            WorldRegion.OCEANIA -> "SYD"
+            WorldRegion.EAST_ASIA -> "HKG"
+            WorldRegion.SE_ASIA -> "SIN"
+            WorldRegion.MIDDLE_EAST -> "DXB"
+            WorldRegion.INDIA -> "DEL"
+            WorldRegion.AFRICA -> "DOH"
+            WorldRegion.EUROPE -> "FRA"
+        }
+        return candidate.takeIf { it != primaryHub && it != originIata && it != destIata }
+    }
+
+    private fun buildCommercialLegs(
+        nodes: List<String>,
+        totalMins: Int,
+        airlineLabel: String,
+    ): List<TripLeg> {
+        val legCount = (nodes.size - 1).coerceAtLeast(1)
+        val layoverCount = (legCount - 1).coerceAtLeast(0)
+        val layoverMins = if (layoverCount > 0) (totalMins / (legCount * 3)).coerceIn(95, 240) else 0
+        val flyingMins = (totalMins - (layoverMins * layoverCount)).coerceAtLeast(legCount * 55)
+        val baseLegMins = flyingMins / legCount
+        val remainder = flyingMins % legCount
+
+        return (0 until legCount).map { idx ->
+            val from = nodes[idx]
+            val to = nodes[idx + 1]
+            val thisMins = baseLegMins + if (idx == 0) remainder else 0
+            val label = when {
+                legCount == 1 -> "Nonstop flight"
+                idx == 0 -> "Leg 1 • Depart to hub"
+                idx == legCount - 1 -> "Final leg • Arrive at destination"
+                else -> "Leg ${idx + 1} • Hub transfer"
+            }
+            val layover = if (idx < legCount - 1) {
+                val lh = layoverMins / 60
+                val lm = ((layoverMins % 60) / 5) * 5
+                "Transit stop in $to • ${lh}h ${lm.toString().padStart(2, '0')}m layover"
+            } else null
+
+            TripLeg(
+                fromIata = from,
+                toIata = to,
+                label = label,
+                carrierOrMode = airlineLabel,
+                durationText = formatMinutes(thisMins),
+                layoverText = layover,
+                isExpeditionOrCharter = false,
+            )
+        }
+    }
+
+    /**
+     * Automatically constructs realistic multi-stop itineraries to/from Antarctica (TNM)
+     * through real global hubs, South American connectors, and polar gateways (USH / PUQ).
+     * The final polar segment is explicitly marked as expedition charter / polar ship.
+     */
+    private fun buildExpeditionOffers(
+        origin: Airport,
+        destination: Airport,
+        cabinClass: CabinClass,
+        selectedDayOffset: Int,
+    ): List<FlightOffer> {
+        val toAntarctica = AirportCatalog.isExpeditionDestination(destination)
+        val commercialEnd = if (toAntarctica) origin else destination
+        val dayDelta = ((selectedDayOffset - 6) * 1400).coerceIn(-6000, 9000)
+        val mult = cabinClass.multiplier
+
+        data class PolarCorridor(
+            val airline: String,
+            val code: String,
+            val flightNo: String,
+            val globalHub: String,
+            val southHub: String,
+            val gateway: String,
+            val aircraft: String,
+            val dep: String,
+            val arr: String,
+            val baseInr: Int,
+            val extraHours: Int,
+            val seats: Int,
+        )
+
+        val corridors = listOf(
+            PolarCorridor("EMIRATES", "EK", "247", "DXB", "EZE", "USH", "B777-300ER", "03:50", "14:20", 142000, 38, 6),
+            PolarCorridor("QATAR AIRWAYS", "QR", "773", "DOH", "EZE", "USH", "A350-900", "04:10", "15:10", 139000, 37, 5),
+            PolarCorridor("TURKISH AIRLINES", "TK", "015", "IST", "EZE", "USH", "B787-9", "07:05", "16:45", 134000, 41, 4),
+            PolarCorridor("KLM", "KL", "701", "AMS", "EZE", "USH", "B787-9", "01:45", "13:55", 146000, 39, 7),
+            PolarCorridor("LUFTHANSA", "LH", "510", "FRA", "EZE", "USH", "A350-900", "02:15", "15:00", 149000, 40, 3),
+            PolarCorridor("AIR FRANCE", "AF", "406", "CDG", "SCL", "PUQ", "B777-200", "02:55", "16:20", 144000, 38, 5),
+            PolarCorridor("BRITISH AIRWAYS", "BA", "251", "LHR", "SCL", "PUQ", "B787-9", "05:25", "17:10", 152000, 39, 4),
+        )
+
+        val by = AirportCatalog.byIata
+        val distScale = (FlightMath.haversineKm(
+            commercialEnd.latitude,
+            commercialEnd.longitude,
+            (by["USH"] ?: destination).latitude,
+            (by["USH"] ?: destination).longitude,
+        ) / 15500.0).coerceIn(0.62, 1.18)
+
+        return corridors.map { p ->
+            val rawChain = if (toAntarctica) {
+                listOf(origin.iata, p.globalHub, p.southHub, p.gateway, destination.iata)
+            } else {
+                listOf(origin.iata, p.gateway, p.southHub, p.globalHub, destination.iata)
+            }
+            val nodes = rawChain.fold(mutableListOf<String>()) { acc, code ->
+                if (acc.isEmpty() || acc.last() != code) acc.add(code)
+                acc
+            }
+            val stopsCount = (nodes.size - 2).coerceAtLeast(1)
+            val totalMins = ((p.extraHours * 60) * distScale).roundToInt().coerceAtLeast(14 * 60)
+            val h = totalMins / 60
+            val m = ((totalMins % 60) / 5) * 5
+            val fare = ((((p.baseInr * distScale) + dayDelta) * mult) / 100.0).roundToInt() * 100
+
+            val legs = buildExpeditionLegs(
+                nodes = nodes,
+                gatewayIata = p.gateway,
+                southHub = p.southHub,
+                airlineLabel = "${p.airline} ${p.code} ${p.flightNo} • ${p.aircraft}",
+                toAntarctica = toAntarctica,
+            )
+
+            FlightOffer(
+                id = "${p.code}${p.flightNo}_${origin.iata}_${destination.iata}_EXP",
+                airlineName = p.airline,
+                airlineCode = p.code,
+                flightNumber = "${p.code} ${p.flightNo}",
+                originIata = origin.iata,
+                destinationIata = destination.iata,
+                departTime = p.dep,
+                arrivalTime = p.arr,
+                nextDayOffset = (totalMins / (24 * 60)).coerceIn(1, 2),
+                durationText = "${h}h ${m.toString().padStart(2, '0')}m",
+                durationMinutes = totalMins,
+                stopsText = "$stopsCount Stops • Polar Gateway",
+                stopPathLabel = nodes.joinToString(" → "),
+                legs = legs,
+                isDirect = false,
+                priceInr = fare.coerceAtLeast(48000),
+                aircraft = "${p.aircraft} + Polar Charter",
+                badgeText = "AUTO PLAN",
+                seatsLeft = p.seats,
+            )
+        }.sortedBy { it.priceInr }
+    }
+
+    private fun buildExpeditionLegs(
+        nodes: List<String>,
+        gatewayIata: String,
+        southHub: String,
+        airlineLabel: String,
+        toAntarctica: Boolean,
+    ): List<TripLeg> {
+        val by = AirportCatalog.byIata
+        val legCount = (nodes.size - 1).coerceAtLeast(1)
+        return (0 until legCount).map { idx ->
+            val from = nodes[idx]
+            val to = nodes[idx + 1]
+            val fromAp = by[from]
+            val toAp = by[to]
+            val isPolarLeg = from == "TNM" || to == "TNM"
+            val legKm = if (fromAp != null && toAp != null) {
+                FlightMath.haversineKm(fromAp.latitude, fromAp.longitude, toAp.latitude, toAp.longitude)
+            } else 1200.0
+            val estMins = if (isPolarLeg) 135 else ((legKm / 810.0) * 60.0).roundToInt().coerceAtLeast(90)
+
+            val carrierOrMode = when {
+                isPolarLeg -> "Expedition Charter / Polar Ship • No scheduled airline"
+                (to == gatewayIata && toAntarctica) || (from == gatewayIata && !toAntarctica) ->
+                    "Regional connector • Aerolíneas / LATAM"
+                else -> airlineLabel
+            }
+            val label = when {
+                isPolarLeg && toAntarctica -> "Polar expedition leg • King George Island"
+                isPolarLeg && !toAntarctica -> "Polar exit leg • Return to gateway"
+                to == gatewayIata && toAntarctica -> "Transfer to Antarctic gateway"
+                to == southHub && toAntarctica -> "Long-haul to South America"
+                idx == 0 -> "Depart to international hub"
+                idx == legCount - 1 -> "Final arrival leg"
+                else -> "Connecting commercial leg"
+            }
+            val layoverText = when {
+                idx == legCount - 1 -> null
+                to == gatewayIata -> "Expedition check-in at $gatewayIata • Weather-dependent (overnight buffer)"
+                to == southHub -> "Transit & immigration buffer in $southHub • ~3h 30m"
+                else -> "Hub transit in $to • ~3h 15m layover"
+            }
+
+            TripLeg(
+                fromIata = from,
+                toIata = to,
+                label = label,
+                carrierOrMode = carrierOrMode,
+                durationText = if (isPolarLeg) "~2h 15m charter" else formatMinutes(estMins),
+                layoverText = layoverText,
+                isExpeditionOrCharter = isPolarLeg,
+            )
+        }
+    }
+
+    private fun formatMinutes(minutes: Int): String {
+        val rounded = (minutes / 5) * 5
+        val h = rounded / 60
+        val m = rounded % 60
+        return "${h}h ${m.toString().padStart(2, '0')}m"
     }
 
     fun initialLiveFlights(): List<LiveFlight> {

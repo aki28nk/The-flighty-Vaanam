@@ -1022,6 +1022,41 @@ fun FlightOfferDetailSheet(
                 }
             }
 
+            if (offer.legs.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "TRIP PLAN & STOPOVERS",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            color = TextTertiary,
+                        )
+                        if (offer.stopPathLabel.isNotBlank()) {
+                            Text(
+                                text = offer.stopPathLabel,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (offer.legs.any { it.isExpeditionOrCharter }) StatusWarning else CrispWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    TactileCard(backgroundColor = SurfaceElevated, borderColor = BorderHairline, cornerRadius = 16.dp) {
+                        Box(modifier = Modifier.padding(14.dp)) {
+                            TripPlanTimeline(legs = offer.legs)
+                        }
+                    }
+                }
+            }
+
             // Trusted Booking Platforms (pre-filled route, dates, pax & cabin)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
