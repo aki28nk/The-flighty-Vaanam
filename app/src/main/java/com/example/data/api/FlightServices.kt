@@ -22,12 +22,22 @@ data class RouteFareBundle(
 )
 
 /**
+ * Atomic result bundle returned by [FlightPositionService.fetchLiveRadar].
+ */
+data class LiveRadarBundle(
+    val flights: List<LiveFlight>,
+    val isLive: Boolean,
+    val providerName: String,
+)
+
+/**
  * Modular service contract for live flight positions & telemetry.
- * Ready to back with AeroDataBox, FlightAware AeroAPI, or Aviationstack.
+ * Prioritizes FlightAware AeroAPI (`FLIGHTAWARE_API_KEY`), then AeroDataBox (`AERODATABOX_API_KEY`).
  */
 interface FlightPositionService {
     val providerName: String
     suspend fun fetchLiveFlights(): List<LiveFlight>
+    suspend fun fetchLiveRadar(anchorAirportIata: String = "MAA", forceRefresh: Boolean = false): LiveRadarBundle
 }
 
 /**
@@ -74,15 +84,35 @@ interface AirportGeocodingService {
 class DefaultFlightPositionService : FlightPositionService {
     override val providerName: String
         get() = when {
-            ApiConfig.aeroDataBoxKey != null -> "AeroDataBox"
             ApiConfig.flightAwareKey != null -> "FlightAware AeroAPI"
+            ApiConfig.aeroDataBoxKey != null -> "AeroDataBox"
             ApiConfig.aviationStackKey != null -> "Aviationstack"
-            else -> "Vaanam Mock Radar"
+            else -> "Simulated Radar"
         }
 
     override suspend fun fetchLiveFlights(): List<LiveFlight> {
-        // When a live API key is configured in Secrets, swap in Retrofit call to AeroDataBox / FlightAware / Aviationstack.
-        return MockFlightData.initialLiveFlights()
+        return fetchLiveRadar().flights
+    }
+
+    override suspend fun fetchLiveRadar(
+        anchorAirportIata: String,
+        forceRefresh: Boolean,
+    ): LiveRadarBundle {
+        if (ApiConfig.flightAwareKey != null || ApiConfig.aeroDataBoxKey != null) {
+            val live = LiveRadarApiService.fetchLiveRadar(anchorAirportIata, forceRefresh)
+            if (live != null && live.flights.isNotEmpty()) {
+                return LiveRadarBundle(
+                    flights = live.flights,
+                    isLive = true,
+                    providerName = live.providerName,
+                )
+            }
+        }
+        return LiveRadarBundle(
+            flights = MockFlightData.initialLiveFlights(),
+            isLive = false,
+            providerName = "Simulated Radar",
+        )
     }
 }
 
@@ -130,11 +160,11 @@ class DefaultFareForecastService : FareForecastService {
             }
         }
 
-        val forecast = MockFlightData.build14DayForecast(origin, destination, cabinClass, isRoundTrip)
+        val forecast = MockFlightData.build14DayForecast(origin, destination, cabinClass, isRoundTrip, departEpochDay)
         val cheapestIdx = selectedDayOffset
             ?: forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 }
             ?: 0
-        val offers = MockFlightData.buildOffers(origin, destination, cabinClass, cheapestIdx, isRoundTrip)
+        val offers = MockFlightData.buildOffers(origin, destination, cabinClass, cheapestIdx, isRoundTrip, departEpochDay)
         return RouteFareBundle(
             forecast = forecast,
             offers = offers,

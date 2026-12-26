@@ -36,10 +36,10 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
             VER_NAME="${TAG#v}"
           else
-            # Start cleanly at 1.0.11 or advance past highest existing v1.0.x tag
+            # Start cleanly at 1.0.13 or advance past highest existing v1.0.x tag
             LATEST_PATCH=$(git tag -l 'v1.0.*' | sed 's/^v1\.0\.//' | grep -E '^[0-9]+$' | sort -n | tail -n 1)
-            if [ -z "${LATEST_PATCH}" ] || [ "${LATEST_PATCH}" -lt 10 ]; then
-              NEXT_PATCH=11
+            if [ -z "${LATEST_PATCH}" ] || [ "${LATEST_PATCH}" -lt 12 ]; then
+              NEXT_PATCH=13
             else
               NEXT_PATCH=$((LATEST_PATCH + 1))
             fi
@@ -47,7 +47,7 @@ jobs:
             TAG="v${VER_NAME}"
           fi
           # Strictly increasing versionCode so Android treats every build as a newer upgrade
-          VER_CODE=$((11 + GITHUB_RUN_NUMBER))
+          VER_CODE=$((13 + GITHUB_RUN_NUMBER))
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"

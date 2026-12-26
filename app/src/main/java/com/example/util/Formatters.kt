@@ -91,6 +91,12 @@ object FlightMath {
         val mercN = kotlin.math.ln(kotlin.math.tan(PI / 4.0 + rad / 2.0))
         return (0.5 - mercN / (2.0 * PI)).toFloat().coerceIn(0f, 1f)
     }
+
+    fun normXToLon(nx: Float): Double = (nx.coerceIn(0f, 1f) * 360.0) - 180.0
+    fun normYToLat(ny: Float): Double {
+        val mercN = (0.5 - ny.coerceIn(0.05f, 0.95f)) * 2.0 * PI
+        return Math.toDegrees(2.0 * kotlin.math.atan(kotlin.math.exp(mercN)) - PI / 2.0).coerceIn(-70.0, 80.0)
+    }
 }
 
 object CurrencyFormat {

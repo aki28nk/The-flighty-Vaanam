@@ -47,6 +47,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Flight
@@ -62,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -120,7 +122,9 @@ import kotlin.math.roundToInt
 fun SearchScreen(
     state: VaanamUiState,
     onOpenSettings: () -> Unit,
+    onOpenWidgets: () -> Unit,
     onOpenAppUpdateSheet: () -> Unit,
+    onOneClickUpdate: () -> Unit,
     onOpenTripTools: () -> Unit,
     onOpenCurrencyConverter: () -> Unit,
     onOpenAirportPicker: (forOrigin: Boolean) -> Unit,
@@ -208,6 +212,20 @@ fun SearchScreen(
                 IconButton(
                     onClick = {
                         haptics.tap()
+                        onOpenWidgets()
+                    },
+                    modifier = Modifier.testTag("home_widgets_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Widgets,
+                        contentDescription = "Open Home Screen Widgets",
+                        tint = SilverSecondary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptics.tap()
                         onOpenTripTools()
                     },
                     modifier = Modifier.testTag("home_trip_tools_button"),
@@ -263,27 +281,47 @@ fun SearchScreen(
                     .testTag("home_app_update_banner"),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusPositive))
                         Text(
-                            text = "UPDATE AVAILABLE • ${state.gitHubSync.latestTag ?: "NEW BUILD"}",
+                            text = "UPDATE • ${state.gitHubSync.latestTag ?: "NEW BUILD"}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = CrispWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = "UPDATE →",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
                         color = StatusPositive,
-                    )
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                haptics.confirm()
+                                onOneClickUpdate()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("home_one_click_install_button"),
+                    ) {
+                        Text(
+                            text = "INSTALL",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AmoledBlack,
+                        )
+                    }
                 }
             }
         }

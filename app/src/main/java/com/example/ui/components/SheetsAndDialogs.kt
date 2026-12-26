@@ -738,10 +738,17 @@ fun SettingsBottomSheet(
             // Read-only data feed diagnostics
             TactileCard(backgroundColor = SurfaceElevated, cornerRadius = 16.dp) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusDiagRow("Positions & Radar", if (dataSourceStatus.isLivePositionsConfigured) "Live API Active" else "Live Sim Feed")
-                    StatusDiagRow("14-Day Fare Engine", if (dataSourceStatus.isLiveFaresConfigured) "Google Flights / Live API" else "Calibrated Fare Model")
+                    StatusDiagRow("Flight Pricing", if (com.example.data.api.ApiConfig.serpApiKey != null) "SerpApi (Google Flights)" else "Calibrated Fare Model")
+                    StatusDiagRow(
+                        "Live Flight Radar",
+                        when {
+                            com.example.data.api.ApiConfig.flightAwareKey != null -> "FlightAware AeroAPI"
+                            com.example.data.api.ApiConfig.aeroDataBoxKey != null -> "AeroDataBox API"
+                            else -> "Simulated Radar"
+                        }
+                    )
+                    StatusDiagRow("Map Provider", if (dataSourceStatus.isMapsSdkConfigured) "Google Maps API" else "AMOLED Vector Map")
                     StatusDiagRow("FX Rates Feed", if (isLiveFxSynced) "open.er-api.com (Live)" else "Embedded FX Table")
-                    StatusDiagRow("Radar Basemap", "Aspect-Locked 2D Vector")
                 }
             }
         }
@@ -948,6 +955,7 @@ fun FlightOfferDetailSheet(
     forecast: List<FarePoint> = emptyList(),
     allOffers: List<FlightOffer> = emptyList(),
     livePriceInsights: com.example.data.model.PriceInsightsData? = null,
+    isLiveFareData: Boolean = false,
     onTrackLive: () -> Unit,
     onWatchRoute: () -> Unit,
     onAddToExpenses: () -> Unit,
@@ -994,6 +1002,24 @@ fun FlightOfferDetailSheet(
                         fontSize = 30.sp,
                         color = CrispWhite,
                     )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "${searchQuery.tripType.label.uppercase()} • PER ADULT",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = SilverSecondary,
+                        )
+                        StatusPill(
+                            text = if (isLiveFareData) "LIVE GOOGLE FLIGHTS" else "EST. • VERIFY LIVE",
+                            accentColor = if (isLiveFareData) StatusPositive else StatusWarning,
+                        )
+                    }
                 }
                 AirlineLogoBadge(code = offer.airlineCode, size = 50.dp)
             }
@@ -1074,6 +1100,49 @@ fun FlightOfferDetailSheet(
                     notes = mm.travelerNotes,
                     accentMode = mm.primaryNonFlightMode,
                 )
+            }
+
+            // Prominent one-tap Google Flights live verification button
+            val googlePartner = partners.firstOrNull { it.id == "google_flights" } ?: partners.firstOrNull()
+            if (!isLiveFareData && googlePartner != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CrispWhite,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            haptics.confirm()
+                            val ok = BookingHandoffHelper.openBookingUrl(context, googlePartner.url)
+                            if (!ok) onStatusToast("No browser found to open Google Flights")
+                        }
+                        .testTag("verify_live_google_flights_button"),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = AmoledBlack,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "VERIFY LIVE PRICE ON GOOGLE FLIGHTS",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp,
+                            color = AmoledBlack,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             // Trusted Booking Platforms (pre-filled route, dates, pax & cabin)

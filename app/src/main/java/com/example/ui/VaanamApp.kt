@@ -43,6 +43,7 @@ import com.example.ui.components.FlightOfferDetailSheet
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.InAppNotificationBanner
 import com.example.ui.components.TravelPlanAlertSheet
+import com.example.ui.components.WidgetsQuickSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.LaunchScreen
 import com.example.ui.screens.LiveMapScreen
@@ -126,7 +127,9 @@ fun VaanamApp(
                 AppTab.SEARCH -> SearchScreen(
                     state = state,
                     onOpenSettings = { viewModel.setShowSettingsSheet(true) },
+                    onOpenWidgets = { viewModel.setShowWidgetsSheet(true) },
                     onOpenAppUpdateSheet = { viewModel.setShowAppUpdateSheet(true) },
+                    onOneClickUpdate = { viewModel.setShowAppUpdateSheet(show = true, autoStart = true) },
                     onOpenTripTools = { viewModel.openTripTools(TripToolsTab.CALC) },
                     onOpenCurrencyConverter = { viewModel.setShowCurrencyConverter(true) },
                     onOpenAirportPicker = viewModel::openAirportPicker,
@@ -366,10 +369,21 @@ fun VaanamApp(
         )
     }
 
+    // Quick-Access Home Screen Widgets Sheet
+    if (state.showWidgetsSheet) {
+        WidgetsQuickSheet(
+            state = state,
+            onStatusToast = viewModel::showToast,
+            onDismiss = { viewModel.setShowWidgetsSheet(false) },
+        )
+    }
+
     // In-App Update Details Sheet (aki28nk/The-flighty-Vaanam)
     if (state.showAppUpdateSheet) {
         AppUpdateSheet(
             gitHubSync = state.gitHubSync,
+            autoStartUpdate = state.autoStartAppUpdate,
+            onAutoStartConsumed = viewModel::consumeAutoStartAppUpdate,
             onCheckUpdates = { viewModel.checkGitHubReleaseSync(manualTrigger = true) },
             onDismiss = { viewModel.setShowAppUpdateSheet(false) },
         )
@@ -384,6 +398,7 @@ fun VaanamApp(
             forecast = state.forecast,
             allOffers = state.offers,
             livePriceInsights = state.livePriceInsights,
+            isLiveFareData = state.isLiveFareData,
             onTrackLive = { viewModel.trackFlightOnRadar(offer.flightNumber) },
             onWatchRoute = viewModel::toggleWatchCurrentRoute,
             onAddToExpenses = { viewModel.addOfferToExpenses(offer) },

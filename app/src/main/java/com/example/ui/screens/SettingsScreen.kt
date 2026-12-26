@@ -496,18 +496,29 @@ fun SettingsScreen(
                 cornerRadius = 18.dp,
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsInfoRow("Positions & Radar", if (state.dataSourceStatus.isLivePositionsConfigured) "Live API Active" else "Live Sim Feed")
                     SettingsInfoRow(
-                        "Fare Engine",
+                        "Flight Pricing",
                         when {
-                            state.isLiveFareData -> "Google Flights (Live)"
-                            state.dataSourceStatus.isLiveFaresConfigured -> state.fareProviderLabel
+                            state.isLiveFareData -> "SerpApi • Live"
+                            com.example.data.api.ApiConfig.serpApiKey != null -> "SerpApi (Ready)"
                             else -> "Calibrated Fare Model"
                         }
                     )
+                    SettingsInfoRow(
+                        "Live Flight Radar",
+                        when {
+                            state.isLiveRadarData -> "${state.radarProviderLabel} • Live"
+                            com.example.data.api.ApiConfig.flightAwareKey != null -> "FlightAware (Ready)"
+                            com.example.data.api.ApiConfig.aeroDataBoxKey != null -> "AeroDataBox (Ready)"
+                            else -> "Simulated Radar"
+                        }
+                    )
+                    SettingsInfoRow(
+                        "Map Provider",
+                        if (state.isGoogleMapsActive) "Google Maps API" else "AMOLED Vector Map"
+                    )
                     SettingsInfoRow("FX Rates", if (state.isLiveFxSynced) "open.er-api.com (Live)" else "Offline Table")
                     SettingsInfoRow("Repository", sync.repoSlug)
-                    SettingsInfoRow("Booking Handoff", "Google Flights, Skyscanner, MMT, Kayak")
                 }
             }
         }

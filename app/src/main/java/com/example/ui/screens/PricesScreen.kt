@@ -464,6 +464,7 @@ fun PricesScreen(
                     offer = offer,
                     liveOffset = state.livePriceTickOffset,
                     currency = currency,
+                    tripTypeLabel = state.searchQuery.tripType.label,
                     modifier = Modifier.animateItem(),
                     onClick = {
                         haptics.tap()
@@ -611,6 +612,7 @@ private fun AirlineOfferCard(
     offer: FlightOffer,
     liveOffset: Int,
     currency: CurrencyOption,
+    tripTypeLabel: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -679,7 +681,7 @@ private fun AirlineOfferCard(
                     ) { str ->
                         Text(text = str, fontFamily = DotMatrixFontFamily, fontSize = 21.sp, color = CrispWhite)
                     }
-                    Text(text = "Per Adult • ${offer.seatsLeft} left", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, color = TextTertiary)
+                    Text(text = "$tripTypeLabel • ${offer.seatsLeft} left", fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, color = TextTertiary)
                 }
             }
         }

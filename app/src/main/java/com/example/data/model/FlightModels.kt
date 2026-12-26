@@ -298,7 +298,7 @@ enum class GitHubSyncState {
 data class GitHubSyncStatus(
     val state: GitHubSyncState = GitHubSyncState.IDLE,
     val repoSlug: String = "aki28nk/The-flighty-Vaanam",
-    val installedVersion: String = "1.0.11",
+    val installedVersion: String = "1.0.13",
     val latestTag: String? = null,
     val releaseNotes: String? = null,
     val fullReleaseNotes: String? = null,

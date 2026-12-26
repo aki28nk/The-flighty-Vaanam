@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +75,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -81,7 +84,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.api.ApiConfig
+import com.example.data.api.GoogleMapsTileHelper
 import com.example.data.model.LiveFlight
 import com.example.data.model.MapLayerMode
 import com.example.data.repository.WorldGeoData
@@ -171,11 +177,19 @@ fun LiveMapScreen(
         selectedFlight?.let { focusOnFlight(it) }
     }
 
+    val googleMapsConfigured = remember { ApiConfig.mapsApiKey != null }
+    var googleMapLoaded by remember { mutableStateOf(false) }
+
     fun project(lat: Double, lon: Double, w: Float, h: Float, cx: Float, cy: Float, z: Float): Offset {
-        val worldSide = maxOf(w, h) * z
+        val worldSide = if (googleMapsConfigured) {
+            val gmZoom = (kotlin.math.ln((maxOf(w, h) * z) / 256.0) / kotlin.math.ln(2.0)).toInt().coerceIn(2, 10)
+            (256.0 * Math.pow(2.0, gmZoom.toDouble())).toFloat()
+        } else {
+            maxOf(w, h) * z
+        }
         val nx = FlightMath.lonToNormX(lon)
         val ny = FlightMath.latToNormY(lat)
-        val screenCenterY = h * 0.44f
+        val screenCenterY = if (googleMapsConfigured) h * 0.5f else h * 0.44f
         return Offset(
             x = (nx - cx) * worldSide + w * 0.5f,
             y = (ny - cy) * worldSide + screenCenterY,
@@ -253,11 +267,49 @@ fun LiveMapScreen(
         )
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(oceanBg),
     ) {
+        val density = LocalDensity.current
+        val boxWPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+        val boxHPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
+        // Google Static Maps API base layer (prioritized automatically when MAPS_API_KEY is set)
+        if (googleMapsConfigured) {
+            val gmZoom = remember(boxWPx, boxHPx, targetZoom) {
+                (kotlin.math.ln((maxOf(boxWPx, boxHPx) * targetZoom) / 256.0) / kotlin.math.ln(2.0))
+                    .toInt()
+                    .coerceIn(2, 10)
+            }
+            val mapUrl = remember(targetCenterX, targetCenterY, gmZoom, state.mapLayerMode, boxWPx, boxHPx) {
+                val centerLat = FlightMath.normYToLat(targetCenterY)
+                val centerLon = FlightMath.normXToLon(targetCenterX)
+                val maxReq = 640
+                val ratio = boxWPx / boxHPx
+                val reqW = if (ratio >= 1f) maxReq else (maxReq * ratio).toInt().coerceIn(240, maxReq)
+                val reqH = if (ratio >= 1f) (maxReq / ratio).toInt().coerceIn(240, maxReq) else maxReq
+                GoogleMapsTileHelper.buildStaticMapUrl(
+                    centerLat = centerLat,
+                    centerLon = centerLon,
+                    zoom = gmZoom,
+                    widthPx = reqW,
+                    heightPx = reqH,
+                    layerMode = state.mapLayerMode,
+                )
+            }
+            if (mapUrl != null) {
+                AsyncImage(
+                    model = mapUrl,
+                    contentDescription = "Google Maps live radar base layer",
+                    contentScale = ContentScale.FillBounds,
+                    onSuccess = { googleMapLoaded = true },
+                    onError = { googleMapLoaded = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -301,24 +353,26 @@ fun LiveMapScreen(
             val h = size.height
             mapSize = w to h
 
-            // 1. Ocean backdrop per layer mode
-            when (state.mapLayerMode) {
-                MapLayerMode.SATELLITE -> {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            listOf(Color(0xFF0A223A), Color(0xFF07192C), Color(0xFF05111F))
+            // 1. Ocean backdrop per layer mode (kept transparent when Google Maps API layer loaded)
+            if (!(googleMapsConfigured && googleMapLoaded)) {
+                when (state.mapLayerMode) {
+                    MapLayerMode.SATELLITE -> {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color(0xFF0A223A), Color(0xFF07192C), Color(0xFF05111F))
+                            )
                         )
-                    )
-                }
-                MapLayerMode.TERRAIN -> {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            listOf(Color(0xFF102A38), Color(0xFF0B1F2A), Color(0xFF081720))
+                    }
+                    MapLayerMode.TERRAIN -> {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color(0xFF102A38), Color(0xFF0B1F2A), Color(0xFF081720))
+                            )
                         )
-                    )
+                    }
+                    MapLayerMode.RADAR -> drawRect(color = AmoledBlack)
+                    MapLayerMode.DARK -> drawRect(color = MapOcean)
                 }
-                MapLayerMode.RADAR -> drawRect(color = AmoledBlack)
-                MapLayerMode.DARK -> drawRect(color = MapOcean)
             }
 
             // 2. Crisp lat/lon graticule
@@ -353,20 +407,21 @@ fun LiveMapScreen(
                 MapLayerMode.DARK -> MapBorder
             }
 
-            WorldGeoData.continents.forEach { poly ->
-                val path = Path()
-                poly.forEachIndexed { idx, pt ->
-                    val off = project(pt.lat, pt.lon, w, h, animCenterX, animCenterY, animZoom)
-                    if (idx == 0) path.moveTo(off.x, off.y) else path.lineTo(off.x, off.y)
-                }
-                path.close()
+            if (!(googleMapsConfigured && googleMapLoaded)) {
+                WorldGeoData.continents.forEach { poly ->
+                    val path = Path()
+                    poly.forEachIndexed { idx, pt ->
+                        val off = project(pt.lat, pt.lon, w, h, animCenterX, animCenterY, animZoom)
+                        if (idx == 0) path.moveTo(off.x, off.y) else path.lineTo(off.x, off.y)
+                    }
+                    path.close()
 
-                if (state.mapLayerMode == MapLayerMode.SATELLITE || state.mapLayerMode == MapLayerMode.TERRAIN) {
-                    // Subtle continental shelf glow
-                    drawPath(path = path, color = coastGlow.copy(alpha = 0.28f), style = Stroke(width = 7f))
+                    if (state.mapLayerMode == MapLayerMode.SATELLITE || state.mapLayerMode == MapLayerMode.TERRAIN) {
+                        drawPath(path = path, color = coastGlow.copy(alpha = 0.28f), style = Stroke(width = 7f))
+                    }
+                    drawPath(path = path, color = landColor)
+                    drawPath(path = path, color = coastGlow, style = Stroke(width = if (state.mapLayerMode == MapLayerMode.RADAR) 1.2f else 1.8f))
                 }
-                drawPath(path = path, color = landColor)
-                drawPath(path = path, color = coastGlow, style = Stroke(width = if (state.mapLayerMode == MapLayerMode.RADAR) 1.2f else 1.8f))
             }
 
             // 4. Satellite arid biomes & warm night-light clusters
@@ -629,16 +684,25 @@ fun LiveMapScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusPositive))
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (state.isLiveRadarData) StatusPositive else Color(0xFFFFB020)))
                     Text(
                         text = stringResource(R.string.live_radar_title),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
+                        letterSpacing = 1.4.sp,
                         color = CrispWhite,
+                    )
+                    Text(
+                        text = buildString {
+                            append(if (state.isLiveRadarData) state.radarProviderLabel.uppercase(Locale.US).substringBefore(" ") else "SIM")
+                            if (googleMapsConfigured) append(" • GMAPS")
+                        },
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.isLiveRadarData || googleMapsConfigured) StatusPositive else SilverSecondary,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

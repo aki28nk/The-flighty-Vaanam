@@ -96,7 +96,9 @@ data class VaanamUiState(
     val gitHubSync: GitHubSyncStatus = GitHubSyncStatus(),
     val dataSourceStatus: DataSourceStatus = ApiConfig.currentStatus(),
     val showSettingsSheet: Boolean = false,
+    val showWidgetsSheet: Boolean = false,
     val showAppUpdateSheet: Boolean = false,
+    val autoStartAppUpdate: Boolean = false,
     val tripToolsTab: TripToolsTab? = null,
     val tripExpenses: List<TripExpense> = emptyList(),
     val tripNoteText: String = "",
@@ -111,6 +113,9 @@ data class VaanamUiState(
     val lastLiveTickTime: String = "LIVE",
     val isLiveFareData: Boolean = false,
     val fareProviderLabel: String = "Calibrated Fare Model",
+    val isLiveRadarData: Boolean = false,
+    val radarProviderLabel: String = "Simulated Radar",
+    val isGoogleMapsActive: Boolean = ApiConfig.mapsApiKey != null,
     val livePriceInsights: PriceInsightsData? = null,
 ) {
     val activeCurrency: CurrencyOption
@@ -224,7 +229,31 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         startAutoUpdatePollTicker()
+        startLiveRadarSyncTicker()
         startSmoothRealTimeFlightTicker()
+    }
+
+    private fun startLiveRadarSyncTicker() {
+        if (ApiConfig.flightAwareKey == null && ApiConfig.aeroDataBoxKey == null) return
+        viewModelScope.launch {
+            while (true) {
+                delay(2 * 60 * 1000L)
+                val anchor = _uiState.value.locationState.nearestAirport?.iata ?: "MAA"
+                val radar = positionService.fetchLiveRadar(anchorAirportIata = anchor, forceRefresh = true)
+                if (radar.isLive && radar.flights.isNotEmpty()) {
+                    _uiState.update { state ->
+                        val keep = radar.flights.any { it.id == state.selectedFlightId }
+                        state.copy(
+                            liveFlights = radar.flights,
+                            selectedFlightId = if (keep) state.selectedFlightId else radar.flights.first().id,
+                            isLiveRadarData = true,
+                            radarProviderLabel = radar.providerName,
+                        )
+                    }
+                    pushWidgetsSnapshot()
+                }
+            }
+        }
     }
 
     private fun loadInitialData() {
@@ -241,8 +270,8 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                 isRoundTrip = q.tripType == TripType.ROUND_TRIP,
             )
             val cheapestIdx = bundle.forecast.indexOfFirst { it.isCheapest }.takeIf { it >= 0 } ?: 0
-            val liveFlights = positionService.fetchLiveFlights()
             val nearest = state.locationState.nearestAirport ?: AirportCatalog.defaultOrigin
+            val radar = positionService.fetchLiveRadar(anchorAirportIata = nearest.iata, forceRefresh = false)
             _uiState.update { current ->
                 current.copy(
                     forecast = bundle.forecast,
@@ -250,12 +279,14 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                     offers = bundle.offers,
                     isLiveFareData = bundle.isLive,
                     fareProviderLabel = bundle.providerName,
+                    isLiveRadarData = radar.isLive,
+                    radarProviderLabel = radar.providerName,
                     livePriceInsights = bundle.priceInsights,
-                    liveFlights = liveFlights,
-                    selectedFlightId = liveFlights.firstOrNull()?.id ?: "AI129",
+                    liveFlights = radar.flights,
+                    selectedFlightId = radar.flights.firstOrNull()?.id ?: "AI129",
                     alerts = emptyList(),
                     watchedRoutes = emptyList(),
-                    nearbyFlights = computeNearbyFlights(liveFlights, state.locationState.latitude, state.locationState.longitude),
+                    nearbyFlights = computeNearbyFlights(radar.flights, state.locationState.latitude, state.locationState.longitude),
                     departureAvailability = MockFlightData.buildDepartureAvailability(nearest),
                 )
             }
@@ -292,8 +323,21 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(inAppPushBanner = null) }
     }
 
-    fun setShowAppUpdateSheet(show: Boolean) {
-        _uiState.update { it.copy(showAppUpdateSheet = show) }
+    fun setShowAppUpdateSheet(show: Boolean, autoStart: Boolean = false) {
+        _uiState.update {
+            it.copy(
+                showAppUpdateSheet = show,
+                autoStartAppUpdate = if (show) autoStart else false,
+            )
+        }
+    }
+
+    fun consumeAutoStartAppUpdate() {
+        _uiState.update { it.copy(autoStartAppUpdate = false) }
+    }
+
+    fun setShowWidgetsSheet(show: Boolean) {
+        _uiState.update { it.copy(showWidgetsSheet = show) }
     }
 
     fun openTripTools(tab: TripToolsTab) {
@@ -962,6 +1006,7 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
                 cabinClass = q.cabinClass,
                 selectedDayOffset = index,
                 isRoundTrip = q.tripType == TripType.ROUND_TRIP,
+                departEpochDay = q.departEpochDay,
             )
             _uiState.update { it.copy(selectedForecastIndex = index, offers = offers) }
         }
@@ -1001,17 +1046,36 @@ class VaanamViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshLiveFlightsNow() {
+        val nowStamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        if (ApiConfig.flightAwareKey != null || ApiConfig.aeroDataBoxKey != null) {
+            viewModelScope.launch {
+                val anchor = _uiState.value.locationState.nearestAirport?.iata ?: "MAA"
+                val radar = positionService.fetchLiveRadar(anchorAirportIata = anchor, forceRefresh = true)
+                _uiState.update { state ->
+                    val keepCurrent = radar.flights.any { it.id == state.selectedFlightId }
+                    state.copy(
+                        liveFlights = radar.flights,
+                        selectedFlightId = if (keepCurrent) state.selectedFlightId else (radar.flights.firstOrNull()?.id ?: state.selectedFlightId),
+                        isLiveRadarData = radar.isLive,
+                        radarProviderLabel = radar.providerName,
+                        lastLiveTickTime = if (radar.isLive) "LIVE • $nowStamp" else "SIM • $nowStamp",
+                        statusMessage = if (radar.isLive) "Live radar updated • ${radar.providerName}" else "Radar fallback active",
+                    )
+                }
+                pushWidgetsSnapshot()
+            }
+            return
+        }
         liveFeedBatchIndex += 1
         val freshList = MockFlightData.freshLiveFlightsBatch(liveFeedBatchIndex)
         val spotlight = freshList.firstOrNull()
-        val nowStamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         _uiState.update { state ->
             val keepCurrent = freshList.any { it.id == state.selectedFlightId }
             state.copy(
                 liveFlights = freshList,
                 selectedFlightId = if (keepCurrent) state.selectedFlightId else (spotlight?.id ?: state.selectedFlightId),
                 lastLiveTickTime = "LIVE • $nowStamp",
-                statusMessage = "Radar refreshed • ${freshList.size} live flights",
+                statusMessage = "Radar refreshed • ${freshList.size} flights",
             )
         }
         pushWidgetsSnapshot()

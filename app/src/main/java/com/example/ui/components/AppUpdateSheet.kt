@@ -101,6 +101,8 @@ private fun formatApkSize(bytes: Long?): String? {
 @Composable
 fun AppUpdateSheet(
     gitHubSync: GitHubSyncStatus,
+    autoStartUpdate: Boolean = false,
+    onAutoStartConsumed: () -> Unit = {},
     onCheckUpdates: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -130,14 +132,22 @@ fun AppUpdateSheet(
     val hasDirectApk = !apkUrl.isNullOrBlank()
     val formattedSize = formatApkSize(gitHubSync.apkSizeBytes)
 
+    // One-click trigger from the Home update banner starts the animation & APK handoff immediately
+    LaunchedEffect(autoStartUpdate) {
+        if (autoStartUpdate && handoffStage == UpdateHandoffStage.IDLE) {
+            onAutoStartConsumed()
+            handoffStage = UpdateHandoffStage.PREPARING
+        }
+    }
+
     LaunchedEffect(handoffStage, apkUrl, gitHubSync.releaseUrl) {
         when (handoffStage) {
             UpdateHandoffStage.PREPARING -> {
-                delay(520L)
+                delay(1250L)
                 handoffStage = UpdateHandoffStage.LAUNCHING
             }
             UpdateHandoffStage.LAUNCHING -> {
-                delay(520L)
+                delay(900L)
                 val targetUrl = if (hasDirectApk) apkUrl!! else gitHubSync.releaseUrl
                 runCatching {
                     context.startActivity(
@@ -176,10 +186,11 @@ fun AppUpdateSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Header
             Row(
@@ -239,6 +250,22 @@ fun AppUpdateSheet(
                     )
                 }
             }
+
+            // Cinematic seamless looping dotted globe with orbiting aircraft
+            val isUpdatingNow = handoffStage == UpdateHandoffStage.PREPARING || handoffStage == UpdateHandoffStage.LAUNCHING
+            DottedGlobeUpdateAnimation(
+                height = 176.dp,
+                isUpdating = isUpdatingNow,
+                isCompleted = handoffStage == UpdateHandoffStage.HANDED_OFF,
+                badgeText = when (handoffStage) {
+                    UpdateHandoffStage.PREPARING -> "SYNCING RELEASE"
+                    UpdateHandoffStage.LAUNCHING -> "DOWNLOADING APK"
+                    UpdateHandoffStage.HANDED_OFF -> "READY TO INSTALL"
+                    UpdateHandoffStage.IDLE -> if (gitHubSync.state == GitHubSyncState.UPDATE_AVAILABLE) "UPDATE AVAILABLE" else "GLOBAL SYNC"
+                },
+                subCaption = "VAANAMGO • v${gitHubSync.installedVersion} → ${gitHubSync.latestTag ?: "v${gitHubSync.installedVersion}"}",
+                modifier = Modifier.testTag("dotted_globe_update_animation"),
+            )
 
             // Animated In-App Update Status Card (shows smooth animation before handing off APK to Android)
             AnimatedContent(
@@ -583,12 +610,12 @@ fun AppUpdateSheet(
                         Text(
                             text = when {
                                 isAnimating -> "UPDATING..."
-                                handoffStage == UpdateHandoffStage.HANDED_OFF -> "SEND AGAIN"
-                                hasDirectApk -> "UPDATE NOW"
+                                handoffStage == UpdateHandoffStage.HANDED_OFF -> "INSTALL AGAIN"
+                                hasDirectApk -> "ONE-CLICK UPDATE"
                                 else -> "OPEN RELEASES"
                             },
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = AmoledBlack,
                         )

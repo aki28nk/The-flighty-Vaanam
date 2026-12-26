@@ -94,14 +94,46 @@ object MockFlightData {
         return corridorOneWayInr["$a-$b"] ?: corridorOneWayInr["$b-$a"]
     }
 
+    private const val MS_PER_DAY = 86_400_000L
+
+    /**
+     * Real-world airline yield curve: last-minute bookings and peak holiday months
+     * (especially December and July–August) surge 25–90% over 60-day advance base fares.
+     */
+    private fun seasonalAndLeadTimeMultiplier(departEpochDay: Long?): Double {
+        val todayUtc = System.currentTimeMillis() / MS_PER_DAY
+        val targetDay = departEpochDay ?: (todayUtc + 14L)
+        val daysAhead = (targetDay - todayUtc).coerceAtLeast(0L)
+        val leadMult = when {
+            daysAhead <= 3 -> 1.55
+            daysAhead <= 7 -> 1.38
+            daysAhead <= 14 -> 1.22
+            daysAhead <= 29 -> 1.08
+            daysAhead <= 75 -> 1.00
+            else -> 1.04
+        }
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = targetDay * MS_PER_DAY
+        }
+        val monthMult = when (cal.get(java.util.Calendar.MONTH)) {
+            java.util.Calendar.DECEMBER -> 1.28 // Peak Christmas / New Year surge
+            java.util.Calendar.JULY, java.util.Calendar.AUGUST -> 1.14 // Summer peak
+            java.util.Calendar.MAY, java.util.Calendar.JUNE -> 1.10
+            java.util.Calendar.JANUARY, java.util.Calendar.FEBRUARY, java.util.Calendar.NOVEMBER -> 0.96
+            else -> 1.00
+        }
+        return leadMult * monthMult
+    }
+
     /**
      * Calibrated economy base fare shared by both the 14-day forecast chart and airline offers.
-     * Matches typical real-world INR market fares much closer than a steep flat linear curve.
+     * Matches typical real-world INR market fares including booking-window & seasonal surges.
      */
     private fun estimateEconomyBaseInr(
         origin: Airport,
         destination: Airport,
         isRoundTrip: Boolean = false,
+        departEpochDay: Long? = null,
     ): Int {
         val oneWay = lookupAnchoredOneWayInr(origin, destination) ?: run {
             val km = FlightMath.haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
@@ -114,8 +146,9 @@ object MockFlightData {
                 else -> ((km * 3.1) + 6400.0).roundToInt().coerceIn(32000, 92000)
             }
         }
-        val adjusted = if (isRoundTrip) (oneWay * 1.82).roundToInt() else oneWay
-        return ((adjusted / 100.0).roundToInt() * 100).coerceAtLeast(2400)
+        val tripAdjusted = if (isRoundTrip) (oneWay * 1.82) else oneWay.toDouble()
+        val withDemand = tripAdjusted * seasonalAndLeadTimeMultiplier(departEpochDay)
+        return ((withDemand / 100.0).roundToInt() * 100).coerceAtLeast(2400)
     }
 
     fun build14DayForecast(
@@ -123,9 +156,10 @@ object MockFlightData {
         destination: Airport,
         cabinClass: CabinClass,
         isRoundTrip: Boolean = false,
+        departEpochDay: Long? = null,
     ): List<FarePoint> {
         val isDefaultRoute = origin.iata == "MAA" && destination.iata == "LHR"
-        val baseEconomyInr = estimateEconomyBaseInr(origin, destination, isRoundTrip)
+        val baseEconomyInr = estimateEconomyBaseInr(origin, destination, isRoundTrip, departEpochDay)
         val base = (baseEconomyInr * cabinClass.multiplier).roundToInt()
 
         val wave = if (isDefaultRoute) {
@@ -176,12 +210,13 @@ object MockFlightData {
         cabinClass: CabinClass,
         selectedDayOffset: Int,
         isRoundTrip: Boolean = false,
+        departEpochDay: Long? = null,
     ): List<FlightOffer> {
         if (origin.iata == destination.iata) return emptyList()
         if (AirportCatalog.isMultiModalDestination(origin) ||
             AirportCatalog.isMultiModalDestination(destination)
         ) {
-            return buildMultiModalOffers(origin, destination, cabinClass, selectedDayOffset, isRoundTrip)
+            return buildMultiModalOffers(origin, destination, cabinClass, selectedDayOffset, isRoundTrip, departEpochDay)
         }
 
         val bothCurated = AirportCatalog.isCuratedAirport(origin.iata) &&
@@ -195,7 +230,7 @@ object MockFlightData {
         val dayStep = if (isDomesticIndia) 180 else 350
         val dayDelta = ((selectedDayOffset - 6) * dayStep).coerceIn(-2500, 3200)
         val mult = cabinClass.multiplier
-        val baseFare = estimateEconomyBaseInr(origin, destination, isRoundTrip).toDouble() * mult
+        val baseFare = estimateEconomyBaseInr(origin, destination, isRoundTrip, departEpochDay).toDouble() * mult
 
         data class CarrierNetwork(
             val name: String,
@@ -746,6 +781,7 @@ object MockFlightData {
         cabinClass: CabinClass,
         selectedDayOffset: Int,
         isRoundTrip: Boolean = false,
+        departEpochDay: Long? = null,
     ): List<FlightOffer> {
         val toSpecial = AirportCatalog.isMultiModalDestination(destination)
         val specialAirport = if (toSpecial) destination else origin
@@ -801,7 +837,7 @@ object MockFlightData {
         }
 
         val gwApFallback = by[spec.defaultGatewayIata] ?: destination
-        val baseFlightFare = estimateEconomyBaseInr(commercialEnd, gwApFallback, isRoundTrip).toDouble()
+        val baseFlightFare = estimateEconomyBaseInr(commercialEnd, gwApFallback, isRoundTrip, departEpochDay).toDouble()
 
         return corridors.map { c ->
             val rawFlightChain = if (toSpecial) {
