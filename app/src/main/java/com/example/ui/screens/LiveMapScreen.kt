@@ -3,12 +3,20 @@ package com.example.ui.screens
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -42,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,12 +102,15 @@ import com.example.ui.theme.SilverSecondary
 import com.example.ui.theme.StatusDelay
 import com.example.ui.theme.StatusPositive
 import com.example.ui.theme.SurfaceMatte
-import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.TextTertiary
 import com.example.ui.viewmodel.VaanamUiState
 import com.example.util.FlightMath
 import kotlin.math.hypot
 
+/**
+ * Aspect-ratio-preserving flat 2D dark-mode radar map that fits ANY screen size without stretching.
+ * Smoothly pans/zooms to frame the selected flight and renders real-time heading-rotated traffic.
+ */
 @Composable
 fun LiveMapScreen(
     state: VaanamUiState,
@@ -108,52 +120,85 @@ fun LiveMapScreen(
     onOpenAlertsForFlight: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Viewport camera state for flat 2D dark-mode map (default framing UK -> Europe -> Middle East -> India -> SE Asia)
-    var zoom by remember { mutableFloatStateOf(1.05f) }
-    var panX by remember { mutableFloatStateOf(0f) }
-    var panY by remember { mutableFloatStateOf(0f) }
+    // Camera centered in normalized world Mercator space (0..1)
+    var targetCenterX by remember { mutableFloatStateOf(FlightMath.lonToNormX(48.0)) }
+    var targetCenterY by remember { mutableFloatStateOf(FlightMath.latToNormY(28.0)) }
+    var targetZoom by remember { mutableFloatStateOf(2.1f) }
+
+    val animCenterX by animateFloatAsState(
+        targetValue = targetCenterX,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "map_cx",
+    )
+    val animCenterY by animateFloatAsState(
+        targetValue = targetCenterY,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "map_cy",
+    )
+    val animZoom by animateFloatAsState(
+        targetValue = targetZoom,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "map_zoom",
+    )
 
     val selectedFlight = state.selectedFlight
     val flightsToRender = state.filteredLiveFlights.ifEmpty { state.liveFlights }
-    var mapSize by remember { mutableStateOf(Pair(1f, 1f)) }
+    var mapSize by remember { mutableStateOf(1f to 1f) }
 
-    // Default geographic bounds in normalized Mercator space covering ~-12E..112E and -6N..62N
-    val minLonNorm = remember { FlightMath.lonToNormX(-12.0) }
-    val maxLonNorm = remember { FlightMath.lonToNormX(112.0) }
-    val minLatNorm = remember { FlightMath.latToNormY(62.0) }
-    val maxLatNorm = remember { FlightMath.latToNormY(-6.0) }
+    // Smoothly focus camera on selected flight whenever selection changes
+    fun focusOnFlight(flight: LiveFlight) {
+        val midLon = (flight.origin.longitude + flight.destination.longitude) / 2.0
+        val midLat = (flight.origin.latitude + flight.destination.latitude) / 2.0
+        val lonSpan = kotlin.math.abs(flight.origin.longitude - flight.destination.longitude).coerceAtLeast(18.0)
+        val fitZoom = (170.0 / lonSpan).toFloat().coerceIn(1.35f, 4.2f)
+        targetCenterX = FlightMath.lonToNormX(midLon).coerceIn(0.1f, 0.9f)
+        targetCenterY = FlightMath.latToNormY(midLat).coerceIn(0.15f, 0.85f)
+        targetZoom = fitZoom
+    }
 
-    fun project(lat: Double, lon: Double, w: Float, h: Float): Offset {
-        val nx = (FlightMath.lonToNormX(lon) - minLonNorm) / (maxLonNorm - minLonNorm)
-        val ny = (FlightMath.latToNormY(lat) - minLatNorm) / (maxLatNorm - minLatNorm)
-        val baseX = nx * w
-        val baseY = ny * h
-        val cx = w / 2f
-        val cy = h / 2f
+    LaunchedEffect(selectedFlight?.id) {
+        selectedFlight?.let { focusOnFlight(it) }
+    }
+
+    // Uniform scale projection (square world Mercator box scaled equally on X and Y!)
+    fun project(lat: Double, lon: Double, w: Float, h: Float, cx: Float, cy: Float, z: Float): Offset {
+        val worldSide = maxOf(w, h) * z
+        val nx = FlightMath.lonToNormX(lon)
+        val ny = FlightMath.latToNormY(lat)
+        // Slight upward bias so selected route sits cleanly above bottom telemetry card
+        val screenCenterY = h * 0.44f
         return Offset(
-            x = (baseX - cx) * zoom + cx + panX,
-            y = (baseY - cy) * zoom + cy + panY,
+            x = (nx - cx) * worldSide + w * 0.5f,
+            y = (ny - cy) * worldSide + screenCenterY,
         )
     }
 
+    val pulseTransition = rememberInfiniteTransition(label = "radar_aircraft_pulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
+        label = "pulse_ring",
+    )
+
     val cityPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(185, 118, 128, 145)
-            textSize = 24f
+            color = android.graphics.Color.argb(180, 125, 136, 154)
+            textSize = 22f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
     }
     val majorCityPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(235, 178, 188, 204)
-            textSize = 26f
+            color = android.graphics.Color.argb(235, 190, 200, 214)
+            textSize = 24f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
     }
     val callsignPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 22f
+            textSize = 21f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
     }
@@ -163,31 +208,31 @@ fun LiveMapScreen(
             .fillMaxSize()
             .background(MapOcean),
     ) {
-        // Full-bleed flat 2D dark-mode map canvas
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, gestureZoom, _ ->
-                        val nextZoom = (zoom * gestureZoom).coerceIn(0.8f, 3.8f)
-                        zoom = nextZoom
-                        val maxPan = 650f * nextZoom
-                        panX = (panX + pan.x).coerceIn(-maxPan, maxPan)
-                        panY = (panY + pan.y).coerceIn(-maxPan, maxPan)
+                        val (w, h) = mapSize
+                        val nextZoom = (targetZoom * gestureZoom).coerceIn(1.0f, 6.5f)
+                        val worldSide = maxOf(w, h) * nextZoom
+                        targetZoom = nextZoom
+                        targetCenterX = (targetCenterX - pan.x / worldSide).coerceIn(0.05f, 0.95f)
+                        targetCenterY = (targetCenterY - pan.y / worldSide).coerceIn(0.12f, 0.88f)
                     }
                 }
-                .pointerInput(flightsToRender, zoom, panX, panY) {
+                .pointerInput(flightsToRender, animCenterX, animCenterY, animZoom) {
                     detectTapGestures { tapOffset ->
                         val (w, h) = mapSize
                         var nearestId: String? = null
-                        var bestDist = 72f
+                        var bestDist = 76f
                         flightsToRender.forEach { flight ->
                             val pos = FlightMath.interpolate(
                                 flight.origin.latitude, flight.origin.longitude,
                                 flight.destination.latitude, flight.destination.longitude,
                                 flight.progress,
                             )
-                            val screen = project(pos.first, pos.second, w, h)
+                            val screen = project(pos.first, pos.second, w, h, animCenterX, animCenterY, animZoom)
                             val d = hypot(screen.x - tapOffset.x, screen.y - tapOffset.y)
                             if (d < bestDist) {
                                 bestDist = d
@@ -203,69 +248,68 @@ fun LiveMapScreen(
             val h = size.height
             mapSize = w to h
 
-            // Base ocean
             drawRect(color = MapOcean)
 
-            // Subtle lat/lon graticule
-            val gridColor = if (state.mapLayerMode == MapLayerMode.RADAR) Color(0xFF1F2735) else MapGrid
-            for (lon in -10..110 step 15) {
-                val p1 = project(64.0, lon.toDouble(), w, h)
-                val p2 = project(-8.0, lon.toDouble(), w, h)
+            // Crisp lat/lon graticule
+            val gridColor = if (state.mapLayerMode == MapLayerMode.RADAR) Color(0xFF1F2A3A) else MapGrid
+            for (lon in -160..160 step 20) {
+                val p1 = project(75.0, lon.toDouble(), w, h, animCenterX, animCenterY, animZoom)
+                val p2 = project(-60.0, lon.toDouble(), w, h, animCenterX, animCenterY, animZoom)
                 drawLine(gridColor, p1, p2, strokeWidth = 1f)
             }
-            for (lat in 0..60 step 10) {
-                val p1 = project(lat.toDouble(), -14.0, w, h)
-                val p2 = project(lat.toDouble(), 114.0, w, h)
+            for (lat in -40..70 step 15) {
+                val p1 = project(lat.toDouble(), -175.0, w, h, animCenterX, animCenterY, animZoom)
+                val p2 = project(lat.toDouble(), 175.0, w, h, animCenterX, animCenterY, animZoom)
                 drawLine(gridColor, p1, p2, strokeWidth = 1f)
             }
 
-            // Landmass polygons (flat dark style like Apple Maps / Google Maps Dark Mode)
+            // Proportional flat dark-mode landmasses
             WorldGeoData.continents.forEach { poly ->
                 val path = Path()
                 poly.forEachIndexed { idx, pt ->
-                    val off = project(pt.lat, pt.lon, w, h)
+                    val off = project(pt.lat, pt.lon, w, h, animCenterX, animCenterY, animZoom)
                     if (idx == 0) path.moveTo(off.x, off.y) else path.lineTo(off.x, off.y)
                 }
                 path.close()
                 drawPath(path = path, color = MapLand)
-                drawPath(path = path, color = MapBorder, style = Stroke(width = 1.6f))
+                drawPath(path = path, color = MapBorder, style = Stroke(width = 1.5f))
             }
 
-            // Subtle country border lines
+            // Country border hairlines
             WorldGeoData.subtleBorders.forEach { border ->
                 val path = Path()
                 border.forEachIndexed { idx, pt ->
-                    val off = project(pt.lat, pt.lon, w, h)
+                    val off = project(pt.lat, pt.lon, w, h, animCenterX, animCenterY, animZoom)
                     if (idx == 0) path.moveTo(off.x, off.y) else path.lineTo(off.x, off.y)
                 }
-                drawPath(path = path, color = MapBorder.copy(alpha = 0.72f), style = Stroke(width = 1.1f))
+                drawPath(path = path, color = MapBorder.copy(alpha = 0.7f), style = Stroke(width = 1.1f))
             }
 
-            // Radar range rings around selected flight when RADAR layer active
+            // Radar range rings
             if (state.mapLayerMode == MapLayerMode.RADAR && selectedFlight != null) {
                 val cur = FlightMath.interpolate(
                     selectedFlight.origin.latitude, selectedFlight.origin.longitude,
                     selectedFlight.destination.latitude, selectedFlight.destination.longitude,
                     selectedFlight.progress,
                 )
-                val center = project(cur.first, cur.second, w, h)
-                listOf(95f, 185f, 290f).forEach { r ->
+                val center = project(cur.first, cur.second, w, h, animCenterX, animCenterY, animZoom)
+                listOf(80f, 160f, 250f).forEach { r ->
                     drawCircle(
-                        color = Color(0x28FFFFFF),
-                        radius = r * zoom.coerceAtLeast(0.9f),
+                        color = Color(0x2EFFFFFF),
+                        radius = r,
                         center = center,
                         style = Stroke(width = 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)),
                     )
                 }
             }
 
-            // Subtle city labels & pins
+            // Subtle city labels
             WorldGeoData.cityLabels.forEach { city ->
-                val p = project(city.lat, city.lon, w, h)
-                if (p.x in -40f..(w + 40f) && p.y in 60f..(h - 60f)) {
+                val p = project(city.lat, city.lon, w, h, animCenterX, animCenterY, animZoom)
+                if (p.x in -30f..(w + 30f) && p.y in 80f..(h - 140f)) {
                     drawCircle(
                         color = if (city.isMajor) MapLabelMajor else MapLabel,
-                        radius = if (city.isMajor) 3.5f else 2.2f,
+                        radius = if (city.isMajor) 3.4f else 2.2f,
                         center = p,
                     )
                     drawContext.canvas.nativeCanvas.drawText(
@@ -277,20 +321,20 @@ fun LiveMapScreen(
                 }
             }
 
-            // Faint airway corridors for AIRWAYS layer
+            // Airways corridor overlay
             if (state.mapLayerMode == MapLayerMode.AIRWAYS) {
                 flightsToRender.forEach { flight ->
                     drawFlightArc(
                         flight = flight,
-                        color = Color(0x28FFFFFF),
-                        width = 1.6f,
+                        color = Color(0x26FFFFFF),
+                        width = 1.4f,
                         dashed = true,
-                        projectFn = { lat, lon -> project(lat, lon, w, h) },
+                        projectFn = { lat, lon -> project(lat, lon, w, h, animCenterX, animCenterY, animZoom) },
                     )
                 }
             }
 
-            // Selected flight highlighted trajectory (solid flown + crisp dashed remaining)
+            // Selected flight crisp trajectory
             selectedFlight?.let { flight ->
                 val flownPath = Path()
                 val remPath = Path()
@@ -303,7 +347,7 @@ fun LiveMapScreen(
                         flight.destination.latitude, flight.destination.longitude,
                         t,
                     )
-                    val pt = project(pos.first, pos.second, w, h)
+                    val pt = project(pos.first, pos.second, w, h, animCenterX, animCenterY, animZoom)
                     if (t <= flight.progress) {
                         if (i == 0) flownPath.moveTo(pt.x, pt.y) else flownPath.lineTo(pt.x, pt.y)
                     } else {
@@ -315,32 +359,23 @@ fun LiveMapScreen(
                         }
                     }
                 }
-                // Connect smoothly from current point
                 val cur = FlightMath.interpolate(
                     flight.origin.latitude, flight.origin.longitude,
                     flight.destination.latitude, flight.destination.longitude,
                     flight.progress,
                 )
-                val curPt = project(cur.first, cur.second, w, h)
+                val curPt = project(cur.first, cur.second, w, h, animCenterX, animCenterY, animZoom)
                 flownPath.lineTo(curPt.x, curPt.y)
 
-                drawPath(
-                    path = flownPath,
-                    color = CrispWhite,
-                    style = Stroke(width = 3.2f, cap = StrokeCap.Round),
-                )
+                drawPath(path = flownPath, color = CrispWhite, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
                 drawPath(
                     path = remPath,
-                    color = CrispWhite.copy(alpha = 0.72f),
-                    style = Stroke(
-                        width = 2.6f,
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f),
-                    ),
+                    color = CrispWhite.copy(alpha = 0.7f),
+                    style = Stroke(width = 2.5f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)),
                 )
 
-                val origPt = project(flight.origin.latitude, flight.origin.longitude, w, h)
-                val destPt = project(flight.destination.latitude, flight.destination.longitude, w, h)
+                val origPt = project(flight.origin.latitude, flight.origin.longitude, w, h, animCenterX, animCenterY, animZoom)
+                val destPt = project(flight.destination.latitude, flight.destination.longitude, w, h, animCenterX, animCenterY, animZoom)
                 drawCircle(CrispWhite, radius = 5.5f, center = origPt)
                 drawCircle(MapOcean, radius = 6f, center = destPt)
                 drawCircle(CrispWhite, radius = 6f, center = destPt, style = Stroke(width = 2.4f))
@@ -354,24 +389,29 @@ fun LiveMapScreen(
                     flight.destination.latitude, flight.destination.longitude,
                     flight.progress,
                 )
-                val screen = project(pos.first, pos.second, w, h)
+                val screen = project(pos.first, pos.second, w, h, animCenterX, animCenterY, animZoom)
                 if (screen.x !in -40f..(w + 40f) || screen.y !in -40f..(h + 40f)) return@forEach
 
                 if (isSelected) {
-                    drawCircle(color = Color(0x28FFFFFF), radius = 26f, center = screen)
-                    drawCircle(color = Color(0x55FFFFFF), radius = 17f, center = screen, style = Stroke(width = 1.4f))
+                    drawCircle(
+                        color = CrispWhite.copy(alpha = (1f - pulse) * 0.4f),
+                        radius = 16f + pulse * 26f,
+                        center = screen,
+                        style = Stroke(width = 1.6f),
+                    )
+                    drawCircle(color = Color(0x30FFFFFF), radius = 22f, center = screen)
                 }
                 drawAircraftGlyph(
                     center = screen,
                     headingDeg = flight.headingDeg,
-                    scale = if (isSelected) 1.25f else 0.9f,
+                    scale = if (isSelected) 1.3f else 0.92f,
                     color = when {
                         isSelected -> CrispWhite
-                        flight.isDelayed -> StatusDelay.copy(alpha = 0.85f)
+                        flight.isDelayed -> StatusDelay.copy(alpha = 0.88f)
                         else -> Color(0xFFB5BDC9)
                     },
                 )
-                if (isSelected || zoom >= 1.45f) {
+                if (isSelected || animZoom >= 2.2f) {
                     drawContext.canvas.nativeCanvas.drawText(
                         flight.flightNumber,
                         screen.x + 18f,
@@ -382,7 +422,7 @@ fun LiveMapScreen(
             }
         }
 
-        // Top Header + Search Bar overlay
+        // Top Header + Search Bar + Chips
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,12 +436,7 @@ fun LiveMapScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(StatusPositive),
-                    )
+                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusPositive))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.live_radar_title),
@@ -415,27 +450,17 @@ fun LiveMapScreen(
                 StatusPill(text = "${flightsToRender.size} LIVE • ${state.mapLayerMode.label.uppercase()}")
             }
 
-            // Sleek matte-dark rounded search bar
             Surface(
                 shape = RoundedCornerShape(50),
                 color = SurfaceMatte,
                 border = BorderStroke(1.dp, BorderStrong),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = SilverSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = SilverSecondary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (state.radarSearchQuery.isEmpty()) {
@@ -451,34 +476,20 @@ fun LiveMapScreen(
                             onValueChange = onSearchChange,
                             singleLine = true,
                             cursorBrush = SolidColor(CrispWhite),
-                            textStyle = TextStyle(
-                                fontFamily = InterFontFamily,
-                                fontSize = 14.sp,
-                                color = CrispWhite,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("radar_search_input"),
+                            textStyle = TextStyle(fontFamily = InterFontFamily, fontSize = 14.sp, color = CrispWhite),
+                            modifier = Modifier.fillMaxWidth().testTag("radar_search_input"),
                         )
                     }
                     AnimatedVisibility(visible = state.radarSearchQuery.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
                         IconButton(onClick = { onSearchChange("") }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_clear_search),
-                                tint = SilverSecondary,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear_search), tint = SilverSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             }
 
-            // Quick-pick flight chips row
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 flightsToRender.forEach { flight ->
@@ -489,7 +500,10 @@ fun LiveMapScreen(
                         border = BorderStroke(1.dp, if (active) CrispWhite else BorderHairline),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable { onSelectFlight(flight.id) },
+                            .clickable {
+                                onSelectFlight(flight.id)
+                                focusOnFlight(flight)
+                            },
                     ) {
                         Text(
                             text = "${flight.flightNumber} • ${flight.origin.iata}→${flight.destination.iata}",
@@ -504,24 +518,24 @@ fun LiveMapScreen(
             }
         }
 
-        // Right-edge minimal map controls (+, -, layer toggle, recenter)
+        // Right-edge minimal zoom/layer/recenter controls
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 12.dp, bottom = 72.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(end = 10.dp, bottom = 76.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             MapControlButton(
                 icon = Icons.Rounded.Add,
                 contentDescription = stringResource(R.string.cd_zoom_in),
-                onClick = { zoom = (zoom + 0.35f).coerceAtMost(3.8f) },
+                onClick = { targetZoom = (targetZoom * 1.35f).coerceAtMost(6.5f) },
                 testTag = "map_zoom_in",
             )
             MapControlButton(
                 icon = Icons.Rounded.Remove,
                 contentDescription = stringResource(R.string.cd_zoom_out),
-                onClick = { zoom = (zoom - 0.35f).coerceAtLeast(0.8f) },
+                onClick = { targetZoom = (targetZoom / 1.35f).coerceAtLeast(1.0f) },
                 testTag = "map_zoom_out",
             )
             MapControlButton(
@@ -534,15 +548,18 @@ fun LiveMapScreen(
                 icon = Icons.Rounded.MyLocation,
                 contentDescription = stringResource(R.string.cd_recenter_map),
                 onClick = {
-                    zoom = 1.05f
-                    panX = 0f
-                    panY = 0f
+                    if (selectedFlight != null) focusOnFlight(selectedFlight)
+                    else {
+                        targetCenterX = FlightMath.lonToNormX(48.0)
+                        targetCenterY = FlightMath.latToNormY(28.0)
+                        targetZoom = 2.1f
+                    }
                 },
                 testTag = "map_recenter",
             )
         }
 
-        // Bottom Selected Flight Card floating cleanly above glass nav pill
+        // Bottom Selected Flight Card
         selectedFlight?.let { flight ->
             TactileCard(
                 modifier = Modifier
@@ -556,39 +573,26 @@ fun LiveMapScreen(
                 cornerRadius = 22.dp,
                 onClick = onOpenAlertsForFlight,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "${flight.flightNumber} | ${flight.airlineName}",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                                color = CrispWhite,
-                            )
-                        }
+                        Text(
+                            text = "${flight.flightNumber} | ${flight.airlineName}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = CrispWhite,
+                        )
                         StatusPill(
                             text = if (flight.isDelayed) "DELAYED ${flight.delayMinutes}M" else "ON TIME",
                             accentColor = if (flight.isDelayed) StatusDelay else StatusPositive,
                         )
                     }
-
-                    InlineRouteConnector(
-                        originIata = flight.origin.iata,
-                        destinationIata = flight.destination.iata,
-                        compact = true,
-                    )
-
+                    InlineRouteConnector(flight.origin.iata, flight.destination.iata, compact = true)
                     Text(
                         text = "${flight.aircraft} • ALT: ${"%,d".format(flight.altitudeFt)} FT • SPEED: ${flight.speedKts} KTS • ETA: ${flight.etaText}",
                         fontFamily = JetBrainsMonoFontFamily,
@@ -598,26 +602,10 @@ fun LiveMapScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-
                     RouteProgressTrack(progress = flight.progress, height = 18.dp)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "DEP ${flight.departTime} • ${flight.origin.city}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = TextTertiary,
-                        )
-                        Text(
-                            text = "${flight.terminal} • ${flight.gate}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CrispWhite,
-                        )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = "DEP ${flight.departTime} • ${flight.origin.city}", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextTertiary)
+                        Text(text = "${flight.terminal} • ${flight.gate}", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
                     }
                 }
             }
@@ -632,10 +620,7 @@ private fun MapControlButton(
     onClick: () -> Unit,
     testTag: String,
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.testTag(testTag),
-    ) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag(testTag)) {
         Surface(
             shape = CircleShape,
             color = SurfaceMatte,
@@ -644,12 +629,7 @@ private fun MapControlButton(
             modifier = Modifier.size(40.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = CrispWhite,
-                    modifier = Modifier.size(20.dp),
-                )
+                Icon(imageVector = icon, contentDescription = contentDescription, tint = CrispWhite, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -677,10 +657,7 @@ private fun DrawScope.drawFlightArc(
     drawPath(
         path = path,
         color = color,
-        style = Stroke(
-            width = width,
-            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f) else null,
-        ),
+        style = Stroke(width = width, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f) else null),
     )
 }
 

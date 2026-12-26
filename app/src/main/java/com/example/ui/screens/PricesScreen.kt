@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.model.CurrencyUnit
+import com.example.data.model.CurrencyOption
 import com.example.data.model.FarePoint
 import com.example.data.model.FlightOffer
 import com.example.ui.components.AirlineLogoBadge
@@ -90,16 +96,17 @@ fun PricesScreen(
     state: VaanamUiState,
     onSelectForecastDay: (Int) -> Unit,
     onOfferClick: (FlightOffer) -> Unit,
-    onToggleCurrency: () -> Unit,
+    onOpenCurrencyPicker: () -> Unit,
     onToggleWatchRoute: () -> Unit,
     onEditSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val currency = state.preferences.currency
+    val currency = state.activeCurrency
     val forecast = state.forecast
     val selectedDay = forecast.getOrNull(state.selectedForecastIndex)
     val cheapestDay = forecast.minByOrNull { it.priceInr }
-    val lowestCurrentFare = state.offers.minOfOrNull { it.priceInr } ?: selectedDay?.priceInr ?: 48200
+    val baseCurrentFare = state.offers.minOfOrNull { it.priceInr } ?: selectedDay?.priceInr ?: 48200
+    val liveCurrentFare = (baseCurrentFare + state.livePriceTickOffset).coerceAtLeast(4200)
     var directOnly by remember { mutableStateOf(false) }
 
     val displayedOffers = remember(state.offers, directOnly) {
@@ -111,15 +118,10 @@ fun PricesScreen(
             .fillMaxSize()
             .background(AmoledBlack)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
-            top = 8.dp,
-            bottom = 118.dp,
-        ),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 118.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header
+        // Header with All-Currencies picker button
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -138,14 +140,21 @@ fun PricesScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${state.searchQuery.cabinClass.label} • ${state.searchQuery.passengers} ${if (state.searchQuery.passengers == 1) "Adult" else "Adults"} • ${state.searchQuery.tripType.label}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                        color = SilverSecondary,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(StatusPositive))
+                        Text(
+                            text = (if (state.isLiveFxSynced) "LIVE FX" else "LIVE FARE") +
+                                " • ${state.searchQuery.cabinClass.label} • ${state.searchQuery.passengers} Pax",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                            color = SilverSecondary,
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onToggleCurrency, modifier = Modifier.testTag("currency_toggle_button")) {
+                    IconButton(
+                        onClick = onOpenCurrencyPicker,
+                        modifier = Modifier.testTag("currency_picker_button"),
+                    ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -154,7 +163,7 @@ fun PricesScreen(
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                         ) {
                             Text(
-                                text = currency.code,
+                                text = "${currency.code} ▾",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -174,7 +183,7 @@ fun PricesScreen(
             }
         }
 
-        // Top Summary Card
+        // Top Summary Card with animated live converted price
         item {
             TactileCard(
                 backgroundColor = SurfaceMatte,
@@ -191,9 +200,9 @@ fun PricesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.current_fare),
+                                text = "${stringResource(R.string.current_fare)} (${currency.code})",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -205,26 +214,33 @@ fun PricesScreen(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                AnimatedContent(
+                                    targetState = CurrencyFormat.formatAmount(liveCurrentFare, currency),
+                                    transitionSpec = {
+                                        (slideInVertically { it / 2 } + fadeIn()) togetherWith
+                                            (slideOutVertically { -it / 2 } + fadeOut())
+                                    },
+                                    label = "live_fare_anim",
+                                ) { priceStr ->
+                                    Text(
+                                        text = priceStr,
+                                        fontFamily = DotMatrixFontFamily,
+                                        fontSize = 32.sp,
+                                        letterSpacing = 0.6.sp,
+                                        color = CrispWhite,
+                                        maxLines = 1,
+                                    )
+                                }
                                 Text(
-                                    text = CurrencyFormat.formatInr(lowestCurrentFare),
-                                    fontFamily = DotMatrixFontFamily,
-                                    fontSize = 32.sp,
-                                    letterSpacing = 0.6.sp,
-                                    color = CrispWhite,
-                                )
-                                Text(
-                                    text = "(${CurrencyFormat.formatUsd(lowestCurrentFare)})",
+                                    text = "(${CurrencyFormat.formatSecondary(liveCurrentFare, currency, state.usdRateFromInr)})",
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.sp,
                                     color = SilverSecondary,
                                     modifier = Modifier.padding(bottom = 5.dp),
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = onToggleWatchRoute,
-                            modifier = Modifier.testTag("watch_route_button"),
-                        ) {
+                        IconButton(onClick = onToggleWatchRoute, modifier = Modifier.testTag("watch_route_button")) {
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -253,14 +269,9 @@ fun PricesScreen(
                             .border(1.dp, BorderStrong, RoundedCornerShape(50))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = CrispWhite,
-                            modifier = Modifier.size(13.dp),
-                        )
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = CrispWhite, modifier = Modifier.size(13.dp))
                         Text(
-                            text = if (selectedDay?.isCheapest == true || lowestCurrentFare <= 49000) {
+                            text = if (selectedDay?.isCheapest == true || liveCurrentFare <= 49000) {
                                 "LOWEST IN 30 DAYS - BOOK NOW"
                             } else {
                                 "TYPICAL FARE • MONITOR 14-DAY DIP"
@@ -276,7 +287,7 @@ fun PricesScreen(
             }
         }
 
-        // 14-Day Dot-Matrix Forecast Chart Card
+        // 14-Day Dot-Matrix Forecast Card
         if (forecast.isNotEmpty()) {
             item {
                 DotMatrixForecastCard(
@@ -324,6 +335,7 @@ fun PricesScreen(
         items(displayedOffers, key = { it.id }) { offer ->
             AirlineOfferCard(
                 offer = offer,
+                liveOffset = state.livePriceTickOffset,
                 currency = currency,
                 onClick = { onOfferClick(offer) },
             )
@@ -333,9 +345,7 @@ fun PricesScreen(
             item {
                 TactileCard(backgroundColor = SurfaceMatte, cornerRadius = 18.dp) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text("No direct flights found", style = MaterialTheme.typography.titleMedium)
@@ -357,7 +367,7 @@ private fun DotMatrixForecastCard(
     forecast: List<FarePoint>,
     selectedIndex: Int,
     cheapestDay: FarePoint?,
-    currency: CurrencyUnit,
+    currency: CurrencyOption,
     onSelectDay: (Int) -> Unit,
 ) {
     val activePoint = forecast.getOrNull(selectedIndex) ?: cheapestDay ?: forecast.first()
@@ -372,11 +382,7 @@ private fun DotMatrixForecastCard(
         borderColor = BorderHairline,
         cornerRadius = 22.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -401,17 +407,15 @@ private fun DotMatrixForecastCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Floating callout pill positioned above the active/cheapest bar
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val chartW = maxWidth
                 val barCount = forecast.size
                 val slotW = chartW / barCount
-                val pillWidth = 176.dp
+                val pillWidth = 184.dp
                 val centerX = slotW * (selectedIndex + 0.5f)
                 val pillOffsetX = (centerX - pillWidth / 2).coerceIn(0.dp, (chartW - pillWidth).coerceAtLeast(0.dp))
 
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Floating white pill callout
                     Box(modifier = Modifier.fillMaxWidth().height(28.dp)) {
                         Box(
                             modifier = Modifier
@@ -424,7 +428,7 @@ private fun DotMatrixForecastCard(
                         ) {
                             val prefix = if (activePoint.isCheapest) "CHEAPEST: " else ""
                             Text(
-                                text = "$prefix${activePoint.dayLabel} - ${CurrencyFormat.format(activePoint.priceInr, currency)}",
+                                text = "$prefix${activePoint.dayLabel} - ${CurrencyFormat.formatAmount(activePoint.priceInr, currency)}",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -438,7 +442,6 @@ private fun DotMatrixForecastCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Dot-Matrix Vertical Bars + Dotted Trendline
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -460,7 +463,6 @@ private fun DotMatrixForecastCard(
                         val dotRadius = (slotPx * 0.23f).coerceIn(3.5f, 6.2f)
                         val trendPoints = mutableListOf<Offset>()
 
-                        // Subtle horizontal baseline grid
                         drawLine(
                             color = BorderHairline,
                             start = Offset(0f, size.height - 1f),
@@ -494,7 +496,6 @@ private fun DotMatrixForecastCard(
                             }
                         }
 
-                        // Dotted trendline connecting bar peaks
                         if (trendPoints.size > 1) {
                             val path = Path().apply {
                                 moveTo(trendPoints.first().x, trendPoints.first().y)
@@ -522,7 +523,6 @@ private fun DotMatrixForecastCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Sparse X-axis labels
                     Row(modifier = Modifier.fillMaxWidth()) {
                         forecast.forEachIndexed { idx, pt ->
                             val showLabel = idx == 0 || idx == selectedIndex || idx == forecast.lastIndex || idx == 6
@@ -549,9 +549,11 @@ private fun DotMatrixForecastCard(
 @Composable
 private fun AirlineOfferCard(
     offer: FlightOffer,
-    currency: CurrencyUnit,
+    liveOffset: Int,
+    currency: CurrencyOption,
     onClick: () -> Unit,
 ) {
+    val liveFare = (offer.priceInr + liveOffset / 2).coerceAtLeast(4200)
     TactileCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -561,39 +563,26 @@ private fun AirlineOfferCard(
         cornerRadius = 20.dp,
         onClick = onClick,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Top row: Airline name & flight number + Monochrome Logo
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "${offer.airlineName} • ${offer.flightNumber}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            color = CrispWhite,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = "${offer.airlineName} • ${offer.flightNumber}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = CrispWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Spacer(modifier = Modifier.height(3.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "${offer.originIata} → ${offer.destinationIata}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = SilverSecondary,
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(text = "${offer.originIata} → ${offer.destinationIata}", fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = SilverSecondary)
                         Text(
                             text = "• ${offer.stopsText} • ${offer.durationText}",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
@@ -609,47 +598,34 @@ private fun AirlineOfferCard(
 
             MonochromeDivider()
 
-            // Bottom row: Times + Fare per adult
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = offer.departTime,
-                        fontFamily = DotMatrixFontFamily,
-                        fontSize = 20.sp,
-                        color = CrispWhite,
-                    )
-                    Text(
-                        text = "—",
-                        color = TextTertiary,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(text = offer.departTime, fontFamily = DotMatrixFontFamily, fontSize = 20.sp, color = CrispWhite)
+                    Text(text = "—", color = TextTertiary)
                     Text(
                         text = offer.arrivalTime + if (offer.nextDayOffset > 0) "+${offer.nextDayOffset}" else "",
                         fontFamily = DotMatrixFontFamily,
                         fontSize = 20.sp,
                         color = CrispWhite,
                     )
-                    if (offer.badgeText != null) {
-                        StatusPill(text = offer.badgeText)
-                    }
+                    if (offer.badgeText != null) StatusPill(text = offer.badgeText)
                 }
                 Column(horizontalAlignment = Alignment.End) {
+                    AnimatedContent(
+                        targetState = CurrencyFormat.formatAmount(liveFare, currency),
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "offer_price_anim",
+                    ) { str ->
+                        Text(text = str, fontFamily = DotMatrixFontFamily, fontSize = 21.sp, color = CrispWhite)
+                    }
                     Text(
-                        text = CurrencyFormat.format(offer.priceInr, currency),
-                        fontFamily = DotMatrixFontFamily,
-                        fontSize = 22.sp,
-                        color = CrispWhite,
-                    )
-                    Text(
-                        text = "Per Adult",
+                        text = "Per Adult • ${offer.seatsLeft} left",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         color = TextTertiary,
                     )
                 }

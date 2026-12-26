@@ -20,11 +20,6 @@ enum class CabinClass(val label: String, val multiplier: Double) {
     FIRST("First", 4.6),
 }
 
-enum class CurrencyUnit(val symbol: String, val code: String, val rateFromInr: Double) {
-    INR("₹", "INR", 1.0),
-    USD("$", "USD", 1.0 / 83.1),
-}
-
 enum class MapLayerMode(val label: String) {
     STANDARD("Standard"),
     RADAR("Radar Grid"),
@@ -32,11 +27,29 @@ enum class MapLayerMode(val label: String) {
 }
 
 @Immutable
+data class CurrencyOption(
+    val code: String,
+    val name: String,
+    val symbol: String,
+    val rateFromInr: Double,
+)
+
+@Immutable
+data class CountryGroup(
+    val name: String,
+    val flagEmoji: String,
+    val isoCode: String,
+    val airportCount: Int,
+)
+
+@Immutable
 data class Airport(
     val iata: String,
     val name: String,
     val city: String,
     val country: String,
+    val countryCode: String,
+    val flagEmoji: String,
     val latitude: Double,
     val longitude: Double,
     val aliases: List<String> = emptyList(),
@@ -45,14 +58,13 @@ data class Airport(
 @Immutable
 data class SearchQuery(
     val tripType: TripType = TripType.ROUND_TRIP,
-    val originInput: String = "Chennai, India",
     val origin: Airport,
-    val destinationInput: String = "London, UK",
     val destination: Airport,
-    val departDateLabel: String = "18 JUL",
-    val departFullLabel: String = "Sat, 18 Jul",
-    val returnDateLabel: String = "28 JUL",
-    val returnFullLabel: String = "Tue, 28 Jul",
+    // Cleared by default for manual date selection
+    val departDateLabel: String? = null,
+    val departFullLabel: String? = null,
+    val returnDateLabel: String? = null,
+    val returnFullLabel: String? = null,
     val passengers: Int = 1,
     val cabinClass: CabinClass = CabinClass.ECONOMY,
 )
@@ -111,6 +123,25 @@ data class LiveFlight(
     val baggageBelt: String = "Belt 4",
 )
 
+@Immutable
+data class NearbyFlightInfo(
+    val flight: LiveFlight,
+    val distanceKm: Int,
+    val bearingText: String,
+)
+
+@Immutable
+data class DepartureAvailability(
+    val flightNumber: String,
+    val airlineCode: String,
+    val destinationIata: String,
+    val destinationCity: String,
+    val departTime: String,
+    val seatsAvailable: Int,
+    val statusLabel: String,
+    val priceInr: Int,
+)
+
 enum class AlertKind {
     PRICE_DROP,
     DELAY,
@@ -152,7 +183,38 @@ data class AlertPreferences(
     val delayWarnings: Boolean = true,
     val liveActivityTracking: Boolean = true,
     val autoRefreshRadar: Boolean = true,
-    val currency: CurrencyUnit = CurrencyUnit.INR,
+    val currencyCode: String = "INR",
+)
+
+enum class GitHubSyncState {
+    IDLE,
+    CHECKING,
+    SYNCED,
+    UPDATE_AVAILABLE,
+    NO_RELEASES,
+    OFFLINE,
+}
+
+@Immutable
+data class GitHubSyncStatus(
+    val state: GitHubSyncState = GitHubSyncState.IDLE,
+    val repoSlug: String = "aki28nk/Vaanam",
+    val installedVersion: String = "1.0",
+    val latestTag: String? = null,
+    val releaseNotes: String? = null,
+    val releaseUrl: String = "https://github.com/aki28nk/Vaanam/releases",
+    val lastCheckedLabel: String = "Not checked yet",
+)
+
+@Immutable
+data class LocationState(
+    val hasPermission: Boolean = false,
+    val isLocating: Boolean = false,
+    val latitude: Double = 13.0827,
+    val longitude: Double = 80.2707,
+    val nearestAirport: Airport? = null,
+    val distanceToAirportKm: Double? = null,
+    val sourceLabel: String = "Tap Enable Location for live local radar",
 )
 
 @Immutable
@@ -160,11 +222,4 @@ data class DataSourceStatus(
     val isLivePositionsConfigured: Boolean,
     val isLiveFaresConfigured: Boolean,
     val isMapsSdkConfigured: Boolean,
-) {
-    val activeProviderSummary: String
-        get() = buildString {
-            append(if (isLivePositionsConfigured) "Live Aero API" else "Simulated Radar Feed")
-            append(" • ")
-            append(if (isLiveFaresConfigured) "Live Fare Engine" else "Cached Forecast Model")
-        }
-}
+)

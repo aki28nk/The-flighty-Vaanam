@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,10 +12,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,11 +43,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
@@ -59,7 +61,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,50 +72,44 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.Airport
-import com.example.data.model.SearchQuery
+import com.example.data.model.CabinClass
 import com.example.data.model.TripType
 import com.example.data.repository.MockFlightData
+import com.example.data.repository.WorldGeoData
 import com.example.ui.components.DatePickerSheet
 import com.example.ui.components.IataTagPill
-import com.example.ui.components.MonochromeDivider
 import com.example.ui.components.PassengersClassSheet
 import com.example.ui.components.TactileCard
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.BorderStrong
 import com.example.ui.theme.CrispWhite
+import com.example.ui.theme.DotMatrixBright
 import com.example.ui.theme.DotMatrixFontFamily
-import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SilverSecondary
-import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.StatusDelay
+import com.example.ui.theme.StatusPositive
 import com.example.ui.theme.SurfaceMatte
 import com.example.ui.theme.SurfaceSubtle
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextTertiary
 import com.example.ui.viewmodel.VaanamUiState
+import com.example.util.FlightMath
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.roundToInt
@@ -123,18 +118,14 @@ import kotlin.math.roundToInt
 fun SearchScreen(
     state: VaanamUiState,
     onOpenSettings: () -> Unit,
+    onOpenAirportPicker: (forOrigin: Boolean) -> Unit,
     onTripTypeChange: (TripType) -> Unit,
-    onOriginChange: (String) -> Unit,
-    onDestinationChange: (String) -> Unit,
-    onOriginFocused: (Boolean) -> Unit,
-    onDestinationFocused: (Boolean) -> Unit,
-    onSelectOrigin: (Airport) -> Unit,
-    onSelectDestination: (Airport) -> Unit,
     onSwapAirports: () -> Unit,
     onDepartDateChange: (String, String) -> Unit,
     onReturnDateChange: (String, String) -> Unit,
+    onClearDates: () -> Unit,
     onPassengersChange: (Int) -> Unit,
-    onCabinChange: (com.example.data.model.CabinClass) -> Unit,
+    onCabinChange: (CabinClass) -> Unit,
     onSearchFlights: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -158,29 +149,37 @@ fun SearchScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp),
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Header
+        // Header with catchy Tanglish brand identity
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(CrispWhite),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(CrispWhite),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.brand_header),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = CrispWhite,
+                    )
+                }
                 Text(
-                    text = stringResource(R.string.brand_header),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp,
-                    color = CrispWhite,
+                    text = stringResource(R.string.brand_tagline),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                    color = TextTertiary,
+                    modifier = Modifier.padding(start = 15.dp),
                 )
             }
             IconButton(
@@ -196,15 +195,15 @@ fun SearchScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Hero Monochrome World Map Graphic with Curved White Flight Arc & Gliding Airplane
-        WorldMapHeroCard(
+        // Pure vector pixel-accurate dot-matrix World Map Hero with real-time animated flight arc
+        LiveDotMatrixWorldHero(
             origin = query.origin,
             destination = query.destination,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Segmented Trip Toggle Pill
         TripTypeSegmentedToggle(
@@ -214,34 +213,25 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Smart Auto-Airport Stacked Cards with Floating Circular Swap Button
+        // Searchable Country -> Airport stacked selector cards with floating swap button
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AirportInputCard(
+                CountryAirportSelectorCard(
                     label = stringResource(R.string.label_from),
-                    value = query.originInput,
-                    resolvedAirport = query.origin,
+                    airport = query.origin,
                     isOrigin = true,
-                    onValueChange = onOriginChange,
-                    onFocusChanged = onOriginFocused,
-                    suggestions = if (state.isOriginFocused) state.originSuggestions else emptyList(),
-                    onSelectSuggestion = onSelectOrigin,
-                    testTag = "origin_airport_input",
+                    onClick = { onOpenAirportPicker(true) },
+                    testTag = "origin_airport_card",
                 )
-                AirportInputCard(
+                CountryAirportSelectorCard(
                     label = stringResource(R.string.label_to),
-                    value = query.destinationInput,
-                    resolvedAirport = query.destination,
+                    airport = query.destination,
                     isOrigin = false,
-                    onValueChange = onDestinationChange,
-                    onFocusChanged = onDestinationFocused,
-                    suggestions = if (state.isDestinationFocused) state.destinationSuggestions else emptyList(),
-                    onSelectSuggestion = onSelectDestination,
-                    testTag = "destination_airport_input",
+                    onClick = { onOpenAirportPicker(false) },
+                    testTag = "destination_airport_card",
                 )
             }
 
-            // Floating circular swap button overlapping right edge
             IconButton(
                 onClick = {
                     swapAngle += 180f
@@ -275,16 +265,21 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Trip Details 2x2 Grid
+        // Trip Details 2x2 Grid (dates cleared by default for manual selection)
+        val missingDepart = state.dateValidationHint != null && query.departDateLabel == null
+        val missingReturn = state.dateValidationHint != null && query.tripType == TripType.ROUND_TRIP && query.returnDateLabel == null
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             DetailGridTile(
                 label = stringResource(R.string.label_depart),
-                value = query.departDateLabel,
-                subValue = query.departFullLabel,
+                value = query.departDateLabel ?: "SELECT DATE",
+                subValue = query.departFullLabel ?: "Tap to choose",
                 icon = Icons.Rounded.CalendarMonth,
+                isPlaceholder = query.departDateLabel == null,
+                highlightBorder = missingDepart,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("depart_date_tile"),
@@ -292,10 +287,20 @@ fun SearchScreen(
             )
             DetailGridTile(
                 label = stringResource(R.string.label_return),
-                value = if (query.tripType == TripType.ONE_WAY) "—" else query.returnDateLabel,
-                subValue = if (query.tripType == TripType.ONE_WAY) "One Way" else query.returnFullLabel,
+                value = when {
+                    query.tripType == TripType.ONE_WAY -> "—"
+                    query.returnDateLabel != null -> query.returnDateLabel
+                    else -> "SELECT DATE"
+                },
+                subValue = when {
+                    query.tripType == TripType.ONE_WAY -> "One Way"
+                    query.returnFullLabel != null -> query.returnFullLabel
+                    else -> "Tap to choose"
+                },
                 icon = Icons.Rounded.CalendarMonth,
                 enabled = query.tripType == TripType.ROUND_TRIP,
+                isPlaceholder = query.tripType == TripType.ROUND_TRIP && query.returnDateLabel == null,
+                highlightBorder = missingReturn,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("return_date_tile"),
@@ -321,9 +326,9 @@ fun SearchScreen(
                 label = stringResource(R.string.label_class),
                 value = query.cabinClass.label.uppercase(),
                 subValue = when (query.cabinClass) {
-                    com.example.data.model.CabinClass.ECONOMY -> "Standard seat"
-                    com.example.data.model.CabinClass.BUSINESS -> "Lie-flat suite"
-                    com.example.data.model.CabinClass.FIRST -> "Private cabin"
+                    CabinClass.ECONOMY -> "Standard seat"
+                    CabinClass.BUSINESS -> "Lie-flat suite"
+                    CabinClass.FIRST -> "Private cabin"
                 },
                 icon = Icons.Rounded.Flight,
                 modifier = Modifier
@@ -333,9 +338,19 @@ fun SearchScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        AnimatedVisibility(visible = state.dateValidationHint != null, enter = fadeIn(), exit = fadeOut()) {
+            Text(
+                text = state.dateValidationHint.orEmpty(),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = StatusDelay,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+        }
 
-        // Primary Tactile High-Contrast CTA Button
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // High-contrast tactile CTA
         Button(
             onClick = onSearchFlights,
             enabled = !state.isRouteSearching,
@@ -378,8 +393,7 @@ fun SearchScreen(
             }
         }
 
-        // Bottom clearance for floating glass nav pill
-        Spacer(modifier = Modifier.height(112.dp))
+        Spacer(modifier = Modifier.height(114.dp))
     }
 
     if (showDepartPicker) {
@@ -388,6 +402,7 @@ fun SearchScreen(
             choices = MockFlightData.departureDateChoices,
             selectedShortLabel = query.departDateLabel,
             onSelect = onDepartDateChange,
+            onClear = onClearDates,
             onDismiss = { showDepartPicker = false },
         )
     }
@@ -397,6 +412,7 @@ fun SearchScreen(
             choices = MockFlightData.departureDateChoices,
             selectedShortLabel = query.returnDateLabel,
             onSelect = onReturnDateChange,
+            onClear = onClearDates,
             onDismiss = { showReturnPicker = false },
         )
     }
@@ -411,79 +427,95 @@ fun SearchScreen(
     }
 }
 
+/**
+ * Pure vector dot-matrix world map hero using WorldGeoData.dotMatrixLandPoints.
+ * Guaranteed 100% coordinate alignment with origin/destination airports and smooth real-time animation.
+ */
 @Composable
-private fun WorldMapHeroCard(
+private fun LiveDotMatrixWorldHero(
     origin: Airport,
     destination: Airport,
 ) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_world_map_hero_1798223582776)
-    } else {
-        null
+    val landDots = remember { WorldGeoData.dotMatrixLandPoints }
+    val distanceKm = remember(origin, destination) {
+        FlightMath.haversineKm(origin.latitude, origin.longitude, destination.latitude, destination.longitude)
     }
+    val estDuration = remember(distanceKm) { FlightMath.estimatedFlightDuration(distanceKm) }
 
-    val infinite = rememberInfiniteTransition(label = "hero_arc")
+    // Smoothly animate arc endpoints when user changes route
+    val animOrigLon by animateFloatAsState(
+        targetValue = origin.longitude.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "hero_orig_lon",
+    )
+    val animOrigLat by animateFloatAsState(
+        targetValue = origin.latitude.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "hero_orig_lat",
+    )
+    val animDestLon by animateFloatAsState(
+        targetValue = destination.longitude.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "hero_dest_lon",
+    )
+    val animDestLat by animateFloatAsState(
+        targetValue = destination.latitude.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "hero_dest_lat",
+    )
+
+    val infinite = rememberInfiniteTransition(label = "hero_realtime")
     val flightT by infinite.animateFloat(
-        initialValue = 0.0f,
-        targetValue = 1.0f,
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "plane_t",
+        label = "plane_progress",
     )
+    val radarPulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "radar_pulse",
+    )
+    val sweepX by infinite.animateFloat(
+        initialValue = -0.15f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "radar_sweep",
+    )
+
+    fun mapNormX(lon: Float): Float = ((lon + 170f) / 344f).coerceIn(0.03f, 0.97f)
+    fun mapNormY(lat: Float): Float = ((78f - lat) / 138f).coerceIn(0.08f, 0.88f)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(22.dp))
-            .background(AmoledBlack)
+            .background(Color(0xFF060608))
             .border(1.dp, BorderHairline, RoundedCornerShape(22.dp)),
     ) {
-        AsyncImage(
-            model = R.drawable.img_world_map_hero_1798223582776,
-            contentDescription = stringResource(R.string.cd_world_map_hero),
-            placeholder = previewPainter,
-            error = previewPainter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(0.88f),
-        )
-
-        // Subtle pure-black edge vignette so dot-matrix world melts into AMOLED frame
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0x99000000),
-                            Color(0x10000000),
-                            Color(0xCC000000),
-                        )
-                    )
-                ),
-        )
-
-        // Map equirectangular overlay for flight arc + airplane
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val w = maxWidth
             val h = maxHeight
 
-            fun mapX(lon: Double): Float = ((lon + 170.0) / 340.0).toFloat().coerceIn(0.08f, 0.92f)
-            fun mapY(lat: Double): Float = ((80.0 - lat) / 138.0).toFloat().coerceIn(0.14f, 0.84f)
-
-            val ox = mapX(origin.longitude)
-            val oy = mapY(origin.latitude)
-            val dx = mapX(destination.longitude)
-            val dy = mapY(destination.latitude)
-
+            val ox = mapNormX(animOrigLon)
+            val oy = mapNormY(animOrigLat)
+            val dx = mapNormX(animDestLon)
+            val dy = mapNormY(animDestLat)
             val cx = (ox + dx) / 2f
-            val cy = (minOf(oy, dy) - 0.16f).coerceAtLeast(0.08f)
+            val lift = (kotlin.math.abs(dx - ox) * 0.42f).coerceIn(0.11f, 0.28f)
+            val cy = (minOf(oy, dy) - lift).coerceAtLeast(0.06f)
 
-            // Quadratic Bezier point & tangent
             val oneMinusT = 1f - flightT
             val px = oneMinusT * oneMinusT * ox + 2f * oneMinusT * flightT * cx + flightT * flightT * dx
             val py = oneMinusT * oneMinusT * oy + 2f * oneMinusT * flightT * cy + flightT * flightT * dy
@@ -492,87 +524,146 @@ private fun WorldMapHeroCard(
             val planeAngleDeg = (atan2(ty.toDouble(), tx.toDouble()) * 180.0 / PI).toFloat() + 90f
 
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val p0 = Offset(size.width * ox, size.height * oy)
-                val p1 = Offset(size.width * cx, size.height * cy)
-                val p2 = Offset(size.width * dx, size.height * dy)
+                val cw = size.width
+                val ch = size.height
 
-                // Soft glowing arc path
-                val path = Path().apply {
+                // Faint horizontal latitude guides
+                for (i in 1..3) {
+                    val y = ch * (i / 4f)
+                    drawLine(
+                        color = Color(0x0EFFFFFF),
+                        start = Offset(0f, y),
+                        end = Offset(cw, y),
+                        strokeWidth = 1f,
+                    )
+                }
+
+                // Exact vector dot-matrix world continents (illuminated subtly as radar sweep passes!)
+                landDots.forEach { dot ->
+                    val xNorm = mapNormX(dot.lon.toFloat())
+                    val yNorm = mapNormY(dot.lat.toFloat())
+                    val distToSweep = kotlin.math.abs(xNorm - sweepX)
+                    val highlight = (1f - (distToSweep / 0.14f)).coerceIn(0f, 1f)
+                    val dotColor = Color(
+                        red = 0.22f + highlight * 0.28f,
+                        green = 0.22f + highlight * 0.28f,
+                        blue = 0.25f + highlight * 0.30f,
+                        alpha = 0.85f,
+                    )
+                    drawCircle(
+                        color = dotColor,
+                        radius = (cw / 295f) * (1f + highlight * 0.28f),
+                        center = Offset(cw * xNorm, ch * yNorm),
+                    )
+                }
+
+                // Soft vertical radar sweep shimmer
+                val sweepPx = cw * sweepX
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color(0x16FFFFFF), Color.Transparent),
+                        startX = sweepPx - cw * 0.08f,
+                        endX = sweepPx + cw * 0.08f,
+                    ),
+                )
+
+                val p0 = Offset(cw * ox, ch * oy)
+                val p1 = Offset(cw * cx, ch * cy)
+                val p2 = Offset(cw * dx, ch * dy)
+
+                // Full dashed route curve
+                val fullPath = Path().apply {
                     moveTo(p0.x, p0.y)
                     quadraticTo(p1.x, p1.y, p2.x, p2.y)
                 }
                 drawPath(
-                    path = path,
+                    path = fullPath,
                     color = Color(0x28FFFFFF),
                     style = Stroke(width = 7f, cap = StrokeCap.Round),
                 )
                 drawPath(
-                    path = path,
-                    color = CrispWhite.copy(alpha = 0.85f),
+                    path = fullPath,
+                    color = Color(0x66FFFFFF),
                     style = Stroke(
-                        width = 2.6f,
+                        width = 2.0f,
                         cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 7f), 0f),
                     ),
                 )
 
-                // Endpoint nodes
-                drawCircle(color = Color(0x30FFFFFF), radius = 14f, center = p0)
-                drawCircle(color = CrispWhite, radius = 5.5f, center = p0)
-                drawCircle(color = Color(0x30FFFFFF), radius = 14f, center = p2)
-                drawCircle(color = CrispWhite, radius = 5.5f, center = p2)
+                // Crisp flown trail behind airplane
+                val trailPath = Path()
+                val segs = 24
+                for (i in 0..segs) {
+                    val u = flightT * (i.toFloat() / segs)
+                    val om = 1f - u
+                    val bx = om * om * p0.x + 2f * om * u * p1.x + u * u * p2.x
+                    val by = om * om * p0.y + 2f * om * u * p1.y + u * u * p2.y
+                    if (i == 0) trailPath.moveTo(bx, by) else trailPath.lineTo(bx, by)
+                }
+                drawPath(
+                    path = trailPath,
+                    color = CrispWhite,
+                    style = Stroke(width = 2.8f, cap = StrokeCap.Round),
+                )
+
+                // Pulsing radar rings at origin & destination
+                val pulseR = 6f + radarPulse * 24f
+                val pulseAlpha = (1f - radarPulse) * 0.45f
+                drawCircle(color = CrispWhite.copy(alpha = pulseAlpha), radius = pulseR, center = p0, style = Stroke(width = 1.6f))
+                drawCircle(color = CrispWhite.copy(alpha = pulseAlpha), radius = pulseR, center = p2, style = Stroke(width = 1.6f))
+
+                drawCircle(color = CrispWhite, radius = 5f, center = p0)
+                drawCircle(color = Color(0xFF060608), radius = 5f, center = p2)
+                drawCircle(color = CrispWhite, radius = 5f, center = p2, style = Stroke(width = 2f))
             }
 
             Icon(
                 imageVector = Icons.Rounded.Flight,
                 contentDescription = null,
-                tint = CrispWhite,
+                tint = DotMatrixBright,
                 modifier = Modifier
                     .offset(x = w * px - 10.dp, y = h * py - 10.dp)
                     .size(20.dp)
                     .rotate(planeAngleDeg),
             )
 
-            // Bottom route overlay readout
+            // Bottom subtle live telemetry strip
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))
+                    )
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnimatedContent(
+                    targetState = "${origin.iata} → ${destination.iata}",
+                    transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
+                    label = "hero_route_label",
+                ) { routeText ->
                     Text(
-                        text = origin.iata,
-                        fontFamily = DotMatrixFontFamily,
-                        fontSize = 18.sp,
-                        letterSpacing = 1.sp,
-                        color = CrispWhite,
-                    )
-                    Text(
-                        text = "→",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        color = SilverSecondary,
-                    )
-                    Text(
-                        text = destination.iata,
+                        text = routeText,
                         fontFamily = DotMatrixFontFamily,
                         fontSize = 18.sp,
                         letterSpacing = 1.sp,
                         color = CrispWhite,
                     )
                 }
-                Text(
-                    text = "${origin.city.uppercase()} TO ${destination.city.uppercase()}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    letterSpacing = 0.8.sp,
-                    color = SilverSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(StatusPositive))
+                    Text(
+                        text = "${"%,d".format(distanceKm.roundToInt())} KM • $estDuration",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                        color = SilverSecondary,
+                    )
+                }
             }
         }
     }
@@ -626,10 +717,7 @@ private fun TripTypeSegmentedToggle(
                 ) {
                     Text(
                         text = option.label,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                         color = if (isActive) AmoledBlack else SilverSecondary,
                     )
                 }
@@ -639,148 +727,82 @@ private fun TripTypeSegmentedToggle(
 }
 
 @Composable
-private fun AirportInputCard(
+private fun CountryAirportSelectorCard(
     label: String,
-    value: String,
-    resolvedAirport: Airport,
+    airport: Airport,
     isOrigin: Boolean,
-    onValueChange: (String) -> Unit,
-    onFocusChanged: (Boolean) -> Unit,
-    suggestions: List<Airport>,
-    onSelectSuggestion: (Airport) -> Unit,
+    onClick: () -> Unit,
     testTag: String,
 ) {
     TactileCard(
         backgroundColor = SurfaceMatte,
         borderColor = BorderHairline,
         cornerRadius = 18.dp,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 13.dp)
-                .padding(end = 42.dp),
+                .padding(start = 16.dp, top = 13.dp, bottom = 13.dp, end = 58.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(
-                    imageVector = if (isOrigin) Icons.Rounded.FlightTakeoff else Icons.Rounded.FlightLand,
-                    contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = label,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    color = TextTertiary,
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                cursorBrush = SolidColor(CrispWhite),
-                textStyle = TextStyle(
-                    fontFamily = InterFontFamily,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CrispWhite,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { onFocusChanged(it.isFocused) }
-                    .testTag(testTag),
-                decorationBox = { inner ->
-                    Box {
-                        if (value.isEmpty()) {
-                            Text(
-                                text = "City, country, or IATA...",
-                                color = TextMuted,
-                                fontSize = 16.sp,
-                            )
-                        }
-                        inner()
-                    }
-                },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IataTagPill(code = resolvedAirport.iata)
-                Column {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        imageVector = if (isOrigin) Icons.Rounded.FlightTakeoff else Icons.Rounded.FlightLand,
+                        contentDescription = null,
+                        tint = TextTertiary,
+                        modifier = Modifier.size(14.dp),
+                    )
                     Text(
-                        text = resolvedAirport.name,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.sp,
-                            color = CrispWhite.copy(alpha = 0.85f),
-                        ),
+                        text = "$label • ${airport.flagEmoji} ${airport.country.uppercase()}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        color = TextTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = stringResource(R.string.label_auto_resolved),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.4.sp,
-                        color = TextTertiary,
-                    )
                 }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = suggestions.isNotEmpty(),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SurfaceElevated),
-            ) {
-                MonochromeDivider()
-                suggestions.forEachIndexed { idx, airport ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = CrispWhite.copy(alpha = 0.12f)),
-                                onClick = { onSelectSuggestion(airport) },
-                            )
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                AnimatedContent(
+                    targetState = airport,
+                    transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut()) },
+                    label = "airport_card_anim",
+                ) { ap ->
+                    Column {
+                        Text(
+                            text = "${ap.city}, ${ap.country}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                            color = CrispWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IataTagPill(code = ap.iata)
                             Text(
-                                text = "${airport.city}, ${airport.country}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                                color = CrispWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = airport.name,
+                                text = ap.name,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                                 color = SilverSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        IataTagPill(code = airport.iata)
-                    }
-                    if (idx < suggestions.lastIndex) {
-                        MonochromeDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = TextTertiary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -793,12 +815,17 @@ private fun DetailGridTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isPlaceholder: Boolean = false,
+    highlightBorder: Boolean = false,
     onClick: () -> Unit,
 ) {
     TactileCard(
         modifier = modifier.alpha(if (enabled) 1f else 0.45f),
         backgroundColor = SurfaceMatte,
-        borderColor = BorderHairline,
+        borderColor = when {
+            highlightBorder -> StatusDelay
+            else -> BorderHairline
+        },
         cornerRadius = 18.dp,
         onClick = if (enabled) onClick else null,
     ) {
@@ -807,32 +834,24 @@ private fun DetailGridTile(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 14.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(13.dp),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(imageVector = icon, contentDescription = null, tint = if (highlightBorder) StatusDelay else TextTertiary, modifier = Modifier.size(13.dp))
                 Text(
                     text = label,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.3.sp,
-                    color = TextTertiary,
+                    color = if (highlightBorder) StatusDelay else TextTertiary,
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = value,
                 fontFamily = DotMatrixFontFamily,
-                fontSize = 18.sp,
-                letterSpacing = 0.6.sp,
-                color = CrispWhite,
+                fontSize = if (isPlaceholder) 15.sp else 18.sp,
+                letterSpacing = 0.5.sp,
+                color = if (isPlaceholder) SilverSecondary else CrispWhite,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -840,7 +859,7 @@ private fun DetailGridTile(
             Text(
                 text = subValue,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                color = SilverSecondary,
+                color = if (highlightBorder) StatusDelay.copy(alpha = 0.9f) else TextTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

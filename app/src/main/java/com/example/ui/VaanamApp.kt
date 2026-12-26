@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AppTab
+import com.example.ui.components.CountryAirportPickerSheet
+import com.example.ui.components.CurrencyPickerSheet
 import com.example.ui.components.FlightOfferDetailSheet
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.SettingsBottomSheet
@@ -52,14 +54,10 @@ fun VaanamApp(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Ensure system Back returns cleanly from secondary tabs to Search
     if (state.activeTab != AppTab.SEARCH) {
-        BackHandler {
-            viewModel.selectTab(AppTab.SEARCH)
-        }
+        BackHandler { viewModel.selectTab(AppTab.SEARCH) }
     }
 
-    // Auto-dismiss ephemeral toast pill
     LaunchedEffect(state.statusMessage) {
         if (state.statusMessage != null) {
             delay(2400L)
@@ -73,7 +71,6 @@ fun VaanamApp(
             .background(AmoledBlack),
         contentAlignment = Alignment.TopCenter,
     ) {
-        // Screen switcher with crisp iOS-style horizontal spring transitions
         AnimatedContent(
             targetState = state.activeTab,
             modifier = Modifier
@@ -86,7 +83,7 @@ fun VaanamApp(
                 val forward = targetState.ordinal >= initialState.ordinal
                 (slideInHorizontally(
                     animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-                    initialOffsetX = { fullWidth -> if (forward) fullWidth / 6 else -fullWidth / 6 },
+                    initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 },
                 ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)))
                     .togetherWith(
                         slideOutHorizontally(
@@ -95,22 +92,18 @@ fun VaanamApp(
                         ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
                     )
             },
-            label = "vaanam_tab_transition",
+            label = "vaanamgo_tab_transition",
         ) { tab ->
             when (tab) {
                 AppTab.SEARCH -> SearchScreen(
                     state = state,
                     onOpenSettings = { viewModel.setShowSettingsSheet(true) },
+                    onOpenAirportPicker = viewModel::openAirportPicker,
                     onTripTypeChange = viewModel::setTripType,
-                    onOriginChange = viewModel::onOriginInputChange,
-                    onDestinationChange = viewModel::onDestinationInputChange,
-                    onOriginFocused = viewModel::setOriginFocused,
-                    onDestinationFocused = viewModel::setDestinationFocused,
-                    onSelectOrigin = viewModel::selectOriginAirport,
-                    onSelectDestination = viewModel::selectDestinationAirport,
                     onSwapAirports = viewModel::swapAirports,
                     onDepartDateChange = viewModel::setDepartDate,
                     onReturnDateChange = viewModel::setReturnDate,
+                    onClearDates = viewModel::clearDates,
                     onPassengersChange = viewModel::setPassengers,
                     onCabinChange = viewModel::setCabinClass,
                     onSearchFlights = viewModel::searchFlights,
@@ -120,7 +113,7 @@ fun VaanamApp(
                     state = state,
                     onSelectForecastDay = viewModel::selectForecastDay,
                     onOfferClick = viewModel::openOfferDetail,
-                    onToggleCurrency = viewModel::toggleCurrency,
+                    onOpenCurrencyPicker = { viewModel.setShowCurrencyPicker(true) },
                     onToggleWatchRoute = viewModel::toggleWatchCurrentRoute,
                     onEditSearch = { viewModel.selectTab(AppTab.SEARCH) },
                 )
@@ -141,6 +134,9 @@ fun VaanamApp(
                     onMarkAllRead = viewModel::markAllAlertsRead,
                     onToggleWatchedRoute = viewModel::toggleWatchedRoute,
                     onOpenWatchedForecast = viewModel::openWatchedRouteForecast,
+                    onOpenCurrencyPicker = { viewModel.setShowCurrencyPicker(true) },
+                    onLocationPermissionResult = viewModel::onLocationPermissionResult,
+                    onCheckGitHubSync = viewModel::checkGitHubReleaseSync,
                     onUpdatePreferences = viewModel::updatePreferences,
                 )
             }
@@ -176,7 +172,6 @@ fun VaanamApp(
             }
         }
 
-        // Single Compact Floating Frosted-Glass Bottom Navigation Pill
         FloatingGlassNavBar(
             activeTab = state.activeTab,
             unreadAlertsCount = state.unreadAlertsCount,
@@ -187,12 +182,40 @@ fun VaanamApp(
         )
     }
 
-    // Settings Bottom Sheet
+    // Searchable Country -> Airport Bottom Sheet
+    state.showAirportPickerForOrigin?.let { forOrigin ->
+        CountryAirportPickerSheet(
+            title = if (forOrigin) "DEPARTURE AIRPORT" else "ARRIVAL AIRPORT",
+            selectedAirport = if (forOrigin) state.searchQuery.origin else state.searchQuery.destination,
+            onSelectAirport = viewModel::selectAirportFromPicker,
+            onDismiss = viewModel::closeAirportPicker,
+        )
+    }
+
+    // Searchable All-Currencies Picker Sheet
+    if (state.showCurrencyPicker) {
+        CurrencyPickerSheet(
+            currencies = state.currencies,
+            selectedCode = state.activeCurrency.code,
+            isLiveFxSynced = state.isLiveFxSynced,
+            onSelect = viewModel::selectCurrency,
+            onRefreshRates = viewModel::syncLiveExchangeRates,
+            onDismiss = { viewModel.setShowCurrencyPicker(false) },
+        )
+    }
+
+    // Settings & GitHub Sync Sheet
     if (state.showSettingsSheet) {
         SettingsBottomSheet(
-            preferences = state.preferences,
+            activeCurrency = state.activeCurrency,
+            isLiveFxSynced = state.isLiveFxSynced,
+            gitHubSync = state.gitHubSync,
             dataSourceStatus = state.dataSourceStatus,
-            onUpdatePreferences = viewModel::updatePreferences,
+            onOpenCurrencyPicker = {
+                viewModel.setShowSettingsSheet(false)
+                viewModel.setShowCurrencyPicker(true)
+            },
+            onCheckGitHubSync = viewModel::checkGitHubReleaseSync,
             onDismiss = { viewModel.setShowSettingsSheet(false) },
         )
     }
@@ -201,7 +224,7 @@ fun VaanamApp(
     state.selectedOffer?.let { offer ->
         FlightOfferDetailSheet(
             offer = offer,
-            currency = state.preferences.currency,
+            currency = state.activeCurrency,
             onTrackLive = { viewModel.trackFlightOnRadar(offer.flightNumber) },
             onWatchRoute = viewModel::toggleWatchCurrentRoute,
             onDismiss = { viewModel.openOfferDetail(null) },

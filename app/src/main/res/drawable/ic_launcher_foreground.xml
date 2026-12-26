@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_vaanam_foreground_1798223582193"
+        android:drawable="@drawable/ic_vaanamgo_icon"
         android:gravity="center" />
 </layer-list>

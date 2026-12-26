@@ -1,6 +1,6 @@
 package com.example.util
 
-import com.example.data.model.CurrencyUnit
+import com.example.data.model.CurrencyOption
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -57,6 +57,12 @@ object FlightMath {
         return ((brng + 360.0) % 360.0).toFloat()
     }
 
+    fun cardinalDirection(bearingDeg: Float): String {
+        val dirs = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        val idx = (((bearingDeg + 22.5f) % 360f) / 45f).toInt().coerceIn(0, 7)
+        return dirs[idx]
+    }
+
     fun formatDurationFromProgress(totalMinutes: Int, progress: Float): String {
         val rem = (totalMinutes * (1f - progress.coerceIn(0f, 1f))).roundToInt().coerceAtLeast(1)
         val h = rem / 60
@@ -71,9 +77,16 @@ object FlightMath {
         return "${h}H ${m.toString().padStart(2, '0')}M REMAINING"
     }
 
+    fun estimatedFlightDuration(km: Double): String {
+        val mins = ((km / 810.0) * 60.0).roundToInt().coerceAtLeast(50)
+        val h = mins / 60
+        val m = mins % 60
+        return "${h}h ${m.toString().padStart(2, '0')}m"
+    }
+
     fun lonToNormX(lon: Double): Float = ((lon + 180.0) / 360.0).toFloat().coerceIn(0f, 1f)
     fun latToNormY(lat: Double): Float {
-        val clamped = lat.coerceIn(-80.0, 82.0)
+        val clamped = lat.coerceIn(-70.0, 80.0)
         val rad = Math.toRadians(clamped)
         val mercN = kotlin.math.ln(kotlin.math.tan(PI / 4.0 + rad / 2.0))
         return (0.5 - mercN / (2.0 * PI)).toFloat().coerceIn(0f, 1f)
@@ -96,19 +109,26 @@ object CurrencyFormat {
         return "₹$grouped,$lastThree"
     }
 
-    fun formatUsd(amountInr: Int): String {
-        val usd = (amountInr / 83.1).roundToInt()
-        val fmt = DecimalFormat("#,###", DecimalFormatSymbols(Locale.US))
-        return "$${fmt.format(usd)}"
+    fun formatAmount(amountInr: Int, currency: CurrencyOption): String {
+        if (currency.code == "INR") return formatInr(amountInr)
+        val converted = amountInr * currency.rateFromInr
+        val fmt = if (converted < 10.0) {
+            DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US))
+        } else {
+            DecimalFormat("#,###", DecimalFormatSymbols(Locale.US))
+        }
+        val sym = currency.symbol
+        val sep = if (sym.length > 1 && sym.last().isLetter()) " " else ""
+        return "$sym$sep${fmt.format(converted)}"
     }
 
-    fun format(amountInr: Int, unit: CurrencyUnit): String = when (unit) {
-        CurrencyUnit.INR -> formatInr(amountInr)
-        CurrencyUnit.USD -> formatUsd(amountInr)
-    }
-
-    fun formatCompact(amountInr: Int, unit: CurrencyUnit): String = when (unit) {
-        CurrencyUnit.INR -> if (amountInr >= 1000) "₹${(amountInr / 100) / 10.0}k" else "₹$amountInr"
-        CurrencyUnit.USD -> formatUsd(amountInr)
+    fun formatSecondary(amountInr: Int, primary: CurrencyOption, fallbackUsdRate: Double): String {
+        return if (primary.code == "USD") {
+            formatInr(amountInr)
+        } else {
+            val usd = (amountInr * fallbackUsdRate).roundToInt()
+            val fmt = DecimalFormat("#,###", DecimalFormatSymbols(Locale.US))
+            "$${fmt.format(usd)}"
+        }
     }
 }
